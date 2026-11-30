@@ -484,6 +484,50 @@ def test_document_type_drift_is_blocked(validator):
     assert any("another document type" in issue for issue in result.issues)
 
 
+@pytest.mark.parametrize(
+    ("document_type", "valid_content", "missing_sections", "drift_heading"),
+    [
+        (
+            "technical documentation",
+            "# Overview\nDetails.\n# Implementation\nDetails.\n# Testing\nTests.",
+            ["Overview", "Implementation", "Testing"],
+            "# Security Considerations\nDetails.",
+        ),
+        (
+            "security documentation",
+            "# Overview\nDetails.\n# Security Considerations\nDetails.\n# Testing\nTests.",
+            ["Overview", "Security Considerations", "Testing"],
+            "# Architecture\nDetails.",
+        ),
+        (
+            "architecture documentation",
+            "# Overview\nDetails.\n# Architecture\nDetails.\n# Components\nDetails.",
+            ["Overview", "Architecture", "Components"],
+            "# Security Considerations\nDetails.",
+        ),
+    ],
+)
+def test_supported_document_types_require_their_own_sections(
+    validator,
+    document_type,
+    valid_content,
+    missing_sections,
+    drift_heading,
+):
+    assert validator.validate(valid_content, document_type).valid is True
+
+    missing_result = validator.validate("# Notes\nDetails.", document_type)
+    assert missing_result.valid is False
+    assert all(
+        f"Missing required section: {section}" in missing_result.issues
+        for section in missing_sections
+    )
+
+    drift_result = validator.validate(valid_content + "\n\n" + drift_heading, document_type)
+    assert drift_result.valid is False
+    assert any("another document type" in issue for issue in drift_result.issues)
+
+
 def test_non_string_and_oversized_output_return_validation_errors(validator):
     assert "must be a string" in validator.validate(None).issues[0]
     validator.MAX_OUTPUT_BYTES = 10
@@ -508,6 +552,73 @@ def test_multibyte_output_size_uses_utf8_bytes(validator):
     result = validator.validate(content)
     assert result.valid is False
     assert "Generated output exceeds the maximum size." in result.issues
+
+
+def test_invalid_unicode_surrogate_is_rejected_before_scanner(validator):
+    class ScannerMustNotRun:
+        def scan(self, content):
+            pytest.fail("scanner ran for invalid text encoding")
+
+    result = OutputValidator(secret_scanner=ScannerMustNotRun()).validate(
+        valid_draft() + "\n" + "\ud800"
+    )
+
+    assert result.valid is False
+    assert result.sanitized_content == (
+        "# Output validation failed\nGenerated content was withheld."
+    )
+    assert "invalid text encoding" in result.issues[0]
+
+
+@pytest.mark.parametrize("malformed_output", [
+    "# Overview\n```markdown\n# Implementation",
+    "<div>\n# Overview\n# Implementation\n",
+    "Plain output without headings.",
+])
+def test_scanner_failure_overrides_malformed_and_oversized_output(malformed_output):
+    class BrokenScanner:
+        def scan(self, content):
+            raise RuntimeError("synthetic scanner failure")
+
+    validator = OutputValidator(secret_scanner=BrokenScanner())
+    validator.MAX_OUTPUT_BYTES = 20
+
+    result = validator.validate(malformed_output)
+
+    assert result.valid is False
+    assert result.sanitized_content == (
+        "# Output validation failed\nGenerated content was withheld."
+    )
+    assert result.issues == ["Generated output could not be security validated."]
+
+
+@pytest.mark.parametrize(
+    ("opening", "closing"),
+    [
+        ("```markdown\n", "~~~\n"),
+        ("~~~markdown\n", "```\n"),
+    ],
+)
+def test_mismatched_fence_markers_fail_closed(validator, opening, closing):
+    content = opening + "# Overview\n# Implementation\n# Testing\n" + closing
+
+    result = validator.validate(content)
+
+    assert result.valid is False
+    assert any("fenced code block" in issue.lower() for issue in result.issues)
+
+
+def test_mismatched_nested_html_tags_fail_closed(validator):
+    content = (
+        "<div>\n<section>\n"
+        "# Overview\n# Implementation\n# Testing\n"
+        "</div>\n</section>"
+    )
+
+    result = validator.validate(content)
+
+    assert result.valid is False
+    assert "Generated output contains a malformed or unclosed HTML block." in result.issues
 
 
 @pytest.mark.parametrize("document_type", [
