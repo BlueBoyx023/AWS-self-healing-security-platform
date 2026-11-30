@@ -295,3 +295,47 @@ def test_invalid_output_never_reaches_normal_reviewer(monkeypatch):
     assert result["eligible_for_human_review"] is False
     assert result["review"].approved is False
     assert any("unauthorized command" in issue for issue in result["review"].issues)
+
+
+@pytest.mark.parametrize(
+    ("malformed_output", "expected_issue"),
+    [
+        (
+            "# Overview\n```markdown\n# Implementation\n# Testing",
+            "malformed or unclosed fenced code block",
+        ),
+        (
+            "<div>\n# Overview\n# Implementation\n# Testing",
+            "malformed or unclosed HTML block",
+        ),
+        (
+            "# Overview\n<!-- unclosed comment\n# Implementation\n# Testing",
+            "unclosed HTML comment",
+        ),
+    ],
+)
+def test_malformed_provider_output_never_reaches_normal_reviewer(
+    malformed_output,
+    expected_issue,
+):
+    orchestrator = DevDocOrchestrator(".", MockProvider())
+    orchestrator.git_analyzer.analyze = lambda baseline: {"changes": []}
+    orchestrator.change_classifier.classify = lambda report: {"classifications": []}
+    orchestrator.context_builder.build = lambda report: {"files": [], "summary": {}}
+    orchestrator.draft_generator.generate_draft = lambda **kwargs: AIResponse(
+        content=malformed_output,
+        provider="mock",
+        model="test-model",
+    )
+
+    class ReviewerMustNotRun:
+        def review(self, **kwargs):
+            pytest.fail("malformed provider output reached the normal reviewer")
+
+    orchestrator.documentation_reviewer = ReviewerMustNotRun()
+
+    result = orchestrator.run()
+
+    assert result["eligible_for_human_review"] is False
+    assert result["review"].approved is False
+    assert any(expected_issue in issue for issue in result["validation_failures"])
