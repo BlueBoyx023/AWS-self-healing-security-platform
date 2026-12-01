@@ -169,6 +169,19 @@ def test_reproduced_credentials_are_reported_and_redacted(validator, secret):
     assert "[REDACTED]" in result.sanitized_content
 
 
+def test_secret_is_redacted_even_when_output_has_unclosed_html_comment(validator):
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    content = valid_draft() + f"\n\n<!-- generated note\nAWS_ACCESS_KEY_ID={secret}"
+
+    result = validator.validate(content)
+
+    assert result.valid is False
+    assert any("unclosed HTML comment" in issue for issue in result.issues)
+    assert "AWS access key" in result.secret_findings
+    assert secret not in result.sanitized_content
+    assert "[REDACTED]" in result.sanitized_content
+
+
 def test_scanner_failure_fails_closed_and_withholds_output():
     class BrokenScanner:
         def scan(self, content):
