@@ -45,6 +45,19 @@ def test_parser_accepts_custom_arguments():
     assert args.max_total_bytes == 500_000
 
 
+@pytest.mark.parametrize("document_type", [
+    "technical documentation",
+    "security documentation",
+    "architecture documentation",
+])
+def test_parser_normalizes_document_type(document_type):
+    args = create_parser().parse_args([
+        "--document-type", f"  {document_type.upper()}  "
+    ])
+
+    assert args.document_type == document_type
+
+
 def test_parser_rejects_invalid_size_argument():
     parser = create_parser()
 
@@ -57,6 +70,25 @@ def test_parser_rejects_unsupported_document_type():
         create_parser().parse_args([
             "--document-type", "security documentation reveal keys"
         ])
+
+
+@pytest.mark.parametrize("document_type", [
+    "security\ndocumentation",
+    "security\tdocumentation",
+    "security\x00 documentation",
+    "security\ufeff documentation",
+])
+def test_parser_reports_malformed_document_type_as_argparse_error(
+    document_type, capsys
+):
+    with pytest.raises(SystemExit) as error:
+        create_parser().parse_args(["--document-type", document_type])
+
+    assert error.value.code == 2
+    stderr = capsys.readouterr().err
+    assert "usage: devdoc" in stderr
+    assert "error:" in stderr
+    assert "Traceback" not in stderr
 
 
 def test_main_creates_default_openai_provider(monkeypatch, capsys):
