@@ -276,7 +276,7 @@ def test_main_handles_orchestrator_errors(monkeypatch, capsys):
     assert captured.out == ""
     assert captured.err == (
         "DevDoc execution failed. "
-        "Consult secure application logs for authorized diagnostics.\n"
+        "No further details are available.\n"
     )
     assert "Orchestration failed" not in captured.err
     assert "Traceback" not in captured.err
@@ -286,13 +286,13 @@ SENSITIVE_EXCEPTION_CASES = [
     pytest.param(
         "AKIAIOSFODNN7EXAMPLE",
         ("AKIAIOSFODNN7EXAMPLE",),
-        ("DevDoc execution failed. Consult secure application logs for authorized diagnostics.",),
+        ("DevDoc execution failed. No further details are available.",),
         id="aws-access-key",
     ),
     pytest.param(
         "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
         ("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",),
-        ("DevDoc execution failed. Consult secure application logs for authorized diagnostics.",),
+        ("DevDoc execution failed. No further details are available.",),
         id="github-token",
     ),
     pytest.param(
@@ -303,7 +303,7 @@ SENSITIVE_EXCEPTION_CASES = [
             "fake-private-key-material",
             "-----END PRIVATE KEY-----",
         ),
-        ("DevDoc execution failed. Consult secure application logs for authorized diagnostics.",),
+        ("DevDoc execution failed. No further details are available.",),
         id="private-key",
     ),
     pytest.param(
@@ -312,14 +312,14 @@ SENSITIVE_EXCEPTION_CASES = [
             "postgresql://devuser:synthetic-db-password@db.example:5432/app",
             "synthetic-db-password",
         ),
-        ("DevDoc execution failed. Consult secure application logs for authorized diagnostics.",),
+        ("DevDoc execution failed. No further details are available.",),
         id="database-credential",
     ),
     pytest.param(
         "operation=generate-draft status=503 "
         "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
         ("AKIAIOSFODNN7EXAMPLE",),
-        ("DevDoc execution failed. Consult secure application logs for authorized diagnostics.",),
+        ("DevDoc execution failed. No further details are available.",),
         id="sensitive-and-ordinary-diagnostics",
     ),
 ]
@@ -355,7 +355,7 @@ def test_main_does_not_expose_custom_provider_exceptions(
     assert result == 1
     assert captured.err == (
         "DevDoc execution failed. "
-        "Consult secure application logs for authorized diagnostics.\n"
+        "No further details are available.\n"
     )
     assert captured.out == ""
     for sensitive_value in sensitive_values:
@@ -363,7 +363,7 @@ def test_main_does_not_expose_custom_provider_exceptions(
         assert sensitive_value not in captured.out
     assert "Traceback" not in captured.err
     assert safe_diagnostics == (
-        "DevDoc execution failed. Consult secure application logs for authorized diagnostics.",
+        "DevDoc execution failed. No further details are available.",
     )
 
 
@@ -392,7 +392,7 @@ def test_main_does_not_expose_orchestration_exceptions(
     assert result == 1
     assert captured.err == (
         "DevDoc execution failed. "
-        "Consult secure application logs for authorized diagnostics.\n"
+        "No further details are available.\n"
     )
     assert captured.out == ""
     for sensitive_value in sensitive_values:
@@ -400,7 +400,7 @@ def test_main_does_not_expose_orchestration_exceptions(
         assert sensitive_value not in captured.out
     assert "Traceback" not in captured.err
     assert safe_diagnostics == (
-        "DevDoc execution failed. Consult secure application logs for authorized diagnostics.",
+        "DevDoc execution failed. No further details are available.",
     )
 
 

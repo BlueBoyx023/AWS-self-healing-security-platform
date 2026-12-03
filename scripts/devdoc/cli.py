@@ -176,7 +176,7 @@ def main(argv=None, provider=None):
     except Exception:
         print(
             "DevDoc execution failed. "
-            "Consult secure application logs for authorized diagnostics.",
+            "No further details are available.",
             file=sys.stderr,
         )
         return 1
