@@ -173,8 +173,12 @@ def main(argv=None, provider=None):
 
         return 0
 
-    except Exception as error:
-        print(f"DevDoc error: {error}", file=sys.stderr)
+    except Exception:
+        print(
+            "DevDoc execution failed. "
+            "No further details are available.",
+            file=sys.stderr,
+        )
         return 1
 
 
