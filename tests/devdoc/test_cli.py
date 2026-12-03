@@ -4,8 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
+from scripts.devdoc.ai_provider import AIProvider
 import scripts.devdoc.cli as cli_module
 from scripts.devdoc.cli import create_parser, main
+from scripts.devdoc.draft_generator import DraftGenerator
 
 
 class MockProvider:
@@ -271,7 +273,135 @@ def test_main_handles_orchestrator_errors(monkeypatch, capsys):
     captured = capsys.readouterr()
 
     assert result == 1
-    assert "DevDoc error: Orchestration failed" in captured.err
+    assert captured.out == ""
+    assert captured.err == (
+        "DevDoc execution failed. "
+        "Consult secure application logs for authorized diagnostics.\n"
+    )
+    assert "Orchestration failed" not in captured.err
+    assert "Traceback" not in captured.err
+
+
+SENSITIVE_EXCEPTION_CASES = [
+    pytest.param(
+        "AKIAIOSFODNN7EXAMPLE",
+        ("AKIAIOSFODNN7EXAMPLE",),
+        ("DevDoc execution failed. Consult secure application logs for authorized diagnostics.",),
+        id="aws-access-key",
+    ),
+    pytest.param(
+        "ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",
+        ("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ1234567890",),
+        ("DevDoc execution failed. Consult secure application logs for authorized diagnostics.",),
+        id="github-token",
+    ),
+    pytest.param(
+        "-----BEGIN PRIVATE KEY-----\nfake-private-key-material\n"
+        "-----END PRIVATE KEY-----",
+        (
+            "-----BEGIN PRIVATE KEY-----",
+            "fake-private-key-material",
+            "-----END PRIVATE KEY-----",
+        ),
+        ("DevDoc execution failed. Consult secure application logs for authorized diagnostics.",),
+        id="private-key",
+    ),
+    pytest.param(
+        "postgresql://devuser:synthetic-db-password@db.example:5432/app",
+        (
+            "postgresql://devuser:synthetic-db-password@db.example:5432/app",
+            "synthetic-db-password",
+        ),
+        ("DevDoc execution failed. Consult secure application logs for authorized diagnostics.",),
+        id="database-credential",
+    ),
+    pytest.param(
+        "operation=generate-draft status=503 "
+        "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE",
+        ("AKIAIOSFODNN7EXAMPLE",),
+        ("DevDoc execution failed. Consult secure application logs for authorized diagnostics.",),
+        id="sensitive-and-ordinary-diagnostics",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("exception_message", "sensitive_values", "safe_diagnostics"),
+    SENSITIVE_EXCEPTION_CASES,
+)
+def test_main_does_not_expose_custom_provider_exceptions(
+    monkeypatch, capsys, exception_message, sensitive_values, safe_diagnostics
+):
+    class ExplodingProvider(AIProvider):
+        def _generate(self, request):
+            raise RuntimeError(exception_message)
+
+    class ProviderCallingOrchestrator:
+        def __init__(self, ai_provider, **kwargs):
+            self.ai_provider = ai_provider
+
+        def run(self, document_type):
+            return DraftGenerator(self.ai_provider).generate_draft(
+                {"files": []}, document_type=document_type
+            )
+
+    monkeypatch.setattr(
+        cli_module, "DevDocOrchestrator", ProviderCallingOrchestrator
+    )
+
+    result = main([], provider=ExplodingProvider())
+    captured = capsys.readouterr()
+
+    assert result == 1
+    assert captured.err == (
+        "DevDoc execution failed. "
+        "Consult secure application logs for authorized diagnostics.\n"
+    )
+    assert captured.out == ""
+    for sensitive_value in sensitive_values:
+        assert sensitive_value not in captured.err
+        assert sensitive_value not in captured.out
+    assert "Traceback" not in captured.err
+    assert safe_diagnostics == (
+        "DevDoc execution failed. Consult secure application logs for authorized diagnostics.",
+    )
+
+
+@pytest.mark.parametrize(
+    ("exception_message", "sensitive_values", "safe_diagnostics"),
+    SENSITIVE_EXCEPTION_CASES,
+)
+def test_main_does_not_expose_orchestration_exceptions(
+    monkeypatch, capsys, exception_message, sensitive_values, safe_diagnostics
+):
+    class FailingOrchestrator:
+        def __init__(self, **kwargs):
+            pass
+
+        def run(self, document_type):
+            def failing_component():
+                raise RuntimeError(exception_message)
+
+            return failing_component()
+
+    monkeypatch.setattr(cli_module, "DevDocOrchestrator", FailingOrchestrator)
+
+    result = main([], provider=MockProvider())
+    captured = capsys.readouterr()
+
+    assert result == 1
+    assert captured.err == (
+        "DevDoc execution failed. "
+        "Consult secure application logs for authorized diagnostics.\n"
+    )
+    assert captured.out == ""
+    for sensitive_value in sensitive_values:
+        assert sensitive_value not in captured.err
+        assert sensitive_value not in captured.out
+    assert "Traceback" not in captured.err
+    assert safe_diagnostics == (
+        "DevDoc execution failed. Consult secure application logs for authorized diagnostics.",
+    )
 
 
 def test_main_reports_review_issues_and_warnings(monkeypatch, capsys):
