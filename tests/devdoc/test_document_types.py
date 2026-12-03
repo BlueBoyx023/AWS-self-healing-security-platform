@@ -1,5 +1,7 @@
 """Tests for shared document-type validation and enforcement consistency."""
 
+import unicodedata
+
 import pytest
 
 from scripts.devdoc.ai_provider import AIProvider, AIResponse
@@ -102,6 +104,18 @@ def test_validator_rejects_controls_bom_and_zero_width_formatting(malformed):
         validate_document_type(malformed)
 
 
+def test_validator_rejects_every_unicode_control_and_format_character():
+    rejected_characters = (
+        character
+        for codepoint in range(0x110000)
+        if unicodedata.category(character := chr(codepoint)) in {"Cc", "Cf"}
+    )
+
+    for character in rejected_characters:
+        with pytest.raises(ValueError, match="Unsupported document type"):
+            validate_document_type(f"security{character}documentation")
+
+
 @pytest.mark.parametrize("whitespace", ["\u00a0", "\u2009", "\u202f"])
 @pytest.mark.parametrize("document_type", EXPECTED_DOCUMENT_TYPES)
 def test_validator_accepts_intended_unicode_boundary_whitespace(
@@ -174,3 +188,13 @@ def test_other_type_headings_match_the_other_supported_types():
             if len(owning_types) == 1 and document_type not in owning_types
         }
         assert drift[document_type] == expected_drift
+
+
+@pytest.mark.parametrize("document_type", EXPECTED_DOCUMENT_TYPES)
+def test_shared_overview_heading_is_not_classified_as_type_drift(document_type):
+    result = OutputValidator().validate(
+        REQUIRED_HEADING_DRAFTS[document_type], document_type=document_type
+    )
+
+    assert result.valid is True
+    assert not any("another document type" in issue for issue in result.issues)

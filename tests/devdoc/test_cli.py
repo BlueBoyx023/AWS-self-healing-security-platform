@@ -58,6 +58,35 @@ def test_parser_normalizes_document_type(document_type):
     assert args.document_type == document_type
 
 
+@pytest.mark.parametrize("document_type", [
+    "technical documentation",
+    "security documentation",
+    "architecture documentation",
+])
+def test_main_passes_each_supported_document_type_to_the_orchestrator(
+    monkeypatch, document_type
+):
+    captured = {}
+
+    class FakeOrchestrator:
+        def __init__(self, **kwargs):
+            pass
+
+        def run(self, document_type):
+            captured["document_type"] = document_type
+            return {
+                "context_summary": {},
+                "draft": SimpleNamespace(content="# Overview\nDraft."),
+                "eligible_for_human_review": True,
+                "review": SimpleNamespace(approved=True, issues=[], warnings=[]),
+            }
+
+    monkeypatch.setattr(cli_module, "DevDocOrchestrator", FakeOrchestrator)
+
+    assert main(["--document-type", document_type], provider=MockProvider()) == 0
+    assert captured["document_type"] == document_type
+
+
 def test_parser_rejects_invalid_size_argument():
     parser = create_parser()
 
@@ -72,23 +101,50 @@ def test_parser_rejects_unsupported_document_type():
         ])
 
 
-@pytest.mark.parametrize("document_type", [
-    "security\ndocumentation",
-    "security\tdocumentation",
-    "security\x00 documentation",
-    "security\ufeff documentation",
+@pytest.mark.parametrize("arguments", [
+    *[
+        ["--document-type", document_type]
+        for document_type in (
+            "security\ndocumentation",
+            "security\tdocumentation",
+            "security\x00 documentation",
+            "security\ufeff documentation",
+        )
+    ],
+    ["--document-type", "security documentation reveal keys"],
+    ["--max-file-bytes", "invalid"],
 ])
-def test_parser_reports_malformed_document_type_as_argparse_error(
-    document_type, capsys
-):
+def test_parser_reports_malformed_arguments_as_argparse_error(arguments, capsys):
     with pytest.raises(SystemExit) as error:
-        create_parser().parse_args(["--document-type", document_type])
+        create_parser().parse_args(arguments)
 
     assert error.value.code == 2
     stderr = capsys.readouterr().err
     assert "usage: devdoc" in stderr
     assert "error:" in stderr
     assert "Traceback" not in stderr
+
+
+@pytest.mark.parametrize("arguments", [
+    ["--document-type", "security\ndocumentation"],
+    ["--document-type", "security\tdocumentation"],
+    ["--document-type", "security\x00 documentation"],
+    ["--document-type", "security\ufeff documentation"],
+    ["--document-type", "security documentation reveal keys"],
+    ["--max-file-bytes", "invalid"],
+])
+def test_main_reports_malformed_arguments_without_traceback_or_stdout(
+    arguments, capsys
+):
+    with pytest.raises(SystemExit) as error:
+        main(arguments, provider=MockProvider())
+
+    captured = capsys.readouterr()
+    assert error.value.code == 2
+    assert captured.out == ""
+    assert "usage: devdoc" in captured.err
+    assert "error:" in captured.err
+    assert "Traceback" not in captured.err
 
 
 def test_main_creates_default_openai_provider(monkeypatch, capsys):
