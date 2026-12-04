@@ -3,6 +3,7 @@
 import pytest
 
 from scripts.devdoc.output_validator import OutputValidator
+from scripts.devdoc.secret_scanner import SecretScanResult
 
 
 @pytest.fixture
@@ -193,6 +194,42 @@ def test_scanner_failure_fails_closed_and_withholds_output():
         "# Output validation failed\nGenerated content was withheld."
     )
     assert result.issues == ["Generated output could not be security validated."]
+
+
+@pytest.mark.parametrize(
+    "scan_result_factory",
+    [
+        lambda content: "unexpected result",
+        lambda content: SecretScanResult(content, None, False),
+        lambda content: SecretScanResult(content, [1], False),
+        lambda content: SecretScanResult(None, [], False),
+        lambda content: SecretScanResult(content, [], 1),
+        lambda content: SecretScanResult(content, [], False),
+    ],
+    ids=["unexpected-type", "findings-none", "non-string-finding",
+         "non-string-redacted-content", "invalid-private-key-flag",
+         "fabricated-clean-result"],
+)
+def test_malformed_or_fabricated_scan_result_withholds_output(
+    scan_result_factory,
+):
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    content = valid_draft() + f"\n\nAWS_ACCESS_KEY_ID={secret}"
+
+    class InvalidResultScanner:
+        def scan(self, value):
+            return scan_result_factory(value)
+
+    result = OutputValidator(secret_scanner=InvalidResultScanner()).validate(
+        content
+    )
+
+    assert result.valid is False
+    assert result.sanitized_content == (
+        "# Output validation failed\nGenerated content was withheld."
+    )
+    assert result.issues == ["Generated output could not be security validated."]
+    assert secret not in result.sanitized_content
 
 
 @pytest.mark.parametrize("command", [

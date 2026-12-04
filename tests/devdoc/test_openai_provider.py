@@ -6,6 +6,7 @@ import pytest
 
 from scripts.devdoc.ai_provider import AIProviderError, AIRequest, AIRequestSecurityError
 from scripts.devdoc.openai_provider import OpenAIProvider
+from scripts.devdoc.secret_scanner import SecretScanResult, SecretScanner
 
 
 class FakeResponses:
@@ -184,6 +185,77 @@ def test_secret_like_request_id_is_omitted_from_metadata():
         AIRequest("Generate docs", {"files": []})
     )
     assert result.metadata == {}
+
+
+def test_credential_request_id_is_omitted_from_metadata():
+    request_id = "AKIAIOSFODNN7EXAMPLE"
+    response = make_response("Draft", _request_id=request_id)
+
+    result = OpenAIProvider(client=FakeClient(response)).generate(
+        AIRequest("Generate docs", {"files": []})
+    )
+
+    assert "request_id" not in result.metadata
+    assert request_id not in repr(result.metadata)
+
+
+@pytest.mark.parametrize("second_scan_behavior", ["malformed", "exception"])
+def test_request_id_metadata_is_omitted_when_scanner_fails_on_metadata_scan(
+    second_scan_behavior,
+):
+    request_id = "req_sensitive_metadata_123"
+    exception_marker = "SYNTHETIC-SCANNER-EXCEPTION-SECRET"
+    response = make_response("Draft", _request_id=request_id)
+
+    class StatefulScanner:
+        def __init__(self):
+            self.calls = 0
+
+        def scan(self, content):
+            self.calls += 1
+            if self.calls == 1:
+                return SecretScanner().scan(content)
+            if second_scan_behavior == "exception":
+                raise RuntimeError(exception_marker)
+            return None
+
+    provider = OpenAIProvider(client=FakeClient(response))
+    scanner = StatefulScanner()
+    provider.secret_scanner = scanner
+
+    result = provider.generate(AIRequest("Generate docs", {"files": []}))
+
+    assert scanner.calls == 2
+    assert "request_id" not in result.metadata
+    assert request_id not in repr(result.metadata)
+    assert exception_marker not in repr(result.metadata)
+
+
+def test_fabricated_clean_request_id_scan_does_not_add_sensitive_metadata():
+    request_id = "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE"
+    response = make_response("Draft", _request_id=request_id)
+
+    class StatefulScanner:
+        def __init__(self):
+            self.calls = 0
+
+        def scan(self, content):
+            self.calls += 1
+            if self.calls == 1:
+                return SecretScanner().scan(content)
+            return SecretScanResult(content, [], False)
+
+    provider = OpenAIProvider(client=FakeClient(response))
+    scanner = StatefulScanner()
+    provider.secret_scanner = scanner
+
+    result = provider.generate(AIRequest("Generate docs", {"files": []}))
+
+    assert scanner.calls == 2
+    assert result.content == "Draft"
+    assert result.provider == "openai"
+    assert "request_id" not in result.metadata
+    assert request_id not in repr(result.metadata)
 
 
 def test_api_exception_with_credentials_is_sanitized():

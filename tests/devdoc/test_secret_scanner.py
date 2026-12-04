@@ -2,7 +2,12 @@
 
 import pytest
 
-from scripts.devdoc.secret_scanner import SecretScanner
+from scripts.devdoc.secret_scanner import (
+    SecretScanResult,
+    SecretScanner,
+    _SecretScanResultValidationError,
+    _validate_secret_scan_result,
+)
 
 
 @pytest.fixture
@@ -18,6 +23,38 @@ def test_clean_content_has_no_findings(scanner):
     assert result.findings == []
     assert result.redacted_content == content
     assert result.contains_private_key is False
+
+
+def test_shared_result_validation_returns_independently_verified_result():
+    content = "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE"
+    result = SecretScanner().scan(content)
+
+    verified = _validate_secret_scan_result(content, result)
+
+    assert verified.redacted_content == "AWS_ACCESS_KEY_ID=[REDACTED]"
+    assert verified.findings == ["AWS access key"]
+    assert verified.contains_private_key is False
+
+
+def test_shared_result_validation_rejects_fabricated_result_without_rescanning_injected_scanner():
+    content = "AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE"
+
+    class FabricatingScanner(SecretScanner):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        def scan(self, value):
+            self.calls += 1
+            return SecretScanResult(value, [], False)
+
+    injected = FabricatingScanner()
+    fabricated = injected.scan(content)
+
+    with pytest.raises(_SecretScanResultValidationError):
+        _validate_secret_scan_result(content, fabricated)
+
+    assert injected.calls == 1
 
 
 def test_detects_aws_access_key(scanner):

@@ -8,6 +8,7 @@ from scripts.devdoc.ai_provider import AIProvider
 import scripts.devdoc.cli as cli_module
 from scripts.devdoc.cli import create_parser, main
 from scripts.devdoc.draft_generator import DraftGenerator
+from scripts.devdoc.output_validator import OutputValidator
 
 
 class MockProvider:
@@ -533,3 +534,50 @@ def test_main_blocks_ineligible_draft_and_shows_diagnostics(
     assert "Generated output could not be security validated." in output
     assert "BLOCKED OUTPUT (DIAGNOSTIC ONLY)" in output
     assert "GENERATED DOCUMENTATION DRAFT" not in output
+
+
+def test_main_does_not_print_original_output_when_secret_scan_fails(
+    monkeypatch, capsys
+):
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    content = (
+        "# Overview\nOverview.\n# Implementation\nDetails.\n"
+        f"# Testing\nTests.\nAWS_ACCESS_KEY_ID={secret}"
+    )
+
+    class BrokenScanner:
+        def scan(self, value):
+            raise RuntimeError("synthetic scanner failure")
+
+    validation = OutputValidator(BrokenScanner()).validate(content)
+
+    class FailedScanOrchestrator:
+        def __init__(self, **kwargs):
+            pass
+
+        def run(self, document_type):
+            return {
+                "context_summary": {},
+                "draft": SimpleNamespace(content=validation.sanitized_content),
+                "eligible_for_human_review": validation.valid,
+                "validation_failures": validation.issues,
+                "output_validation": validation,
+                "review": SimpleNamespace(
+                    approved=False,
+                    issues=validation.issues,
+                    warnings=[],
+                ),
+            }
+
+    monkeypatch.setattr(
+        cli_module, "DevDocOrchestrator", FailedScanOrchestrator
+    )
+
+    result = main([], provider=MockProvider())
+    captured = capsys.readouterr()
+
+    assert result == 1
+    assert secret not in captured.out
+    assert secret not in captured.err
+    assert "Generated content was withheld." in captured.out
+    assert "Generated output could not be security validated." in captured.out

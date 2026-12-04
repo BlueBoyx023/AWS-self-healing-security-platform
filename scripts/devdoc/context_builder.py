@@ -6,7 +6,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from scripts.devdoc.secret_scanner import SecretScanner
+from scripts.devdoc.secret_scanner import (
+    SecretScanner,
+    _scan_and_validate_secret_content,
+)
 
 
 class ContextBuilder:
@@ -152,7 +155,10 @@ class ContextBuilder:
             )
 
             # Inspect content before it can enter the AI context.
-            scan_result = self.secret_scanner.scan(content)
+            scan_result = _scan_and_validate_secret_content(
+                self.secret_scanner,
+                content,
+            )
 
             # Never include files containing private-key material.
             if scan_result.contains_private_key:

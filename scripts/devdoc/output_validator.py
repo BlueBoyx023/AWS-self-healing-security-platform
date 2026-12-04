@@ -5,7 +5,10 @@ import re
 
 from scripts.devdoc.document_types import validate_document_type
 from scripts.devdoc.documentation_reviewer import DocumentationReviewer
-from scripts.devdoc.secret_scanner import SecretScanner
+from scripts.devdoc.secret_scanner import (
+    SecretScanner,
+    _scan_and_validate_secret_content,
+)
 
 
 @dataclass
@@ -134,7 +137,10 @@ class OutputValidator:
             issues.append("Generated output exceeds the maximum size.")
 
         try:
-            scan = self.secret_scanner.scan(content)
+            scan = _scan_and_validate_secret_content(
+                self.secret_scanner,
+                content,
+            )
         except Exception:
             return OutputValidationResult(
                 False,

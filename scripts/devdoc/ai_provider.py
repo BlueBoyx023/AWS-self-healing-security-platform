@@ -6,7 +6,11 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
 
-from scripts.devdoc.secret_scanner import SecretScanner
+from scripts.devdoc.secret_scanner import (
+    _SecretScanResultValidationError,
+    SecretScanner,
+    _scan_and_validate_secret_content,
+)
 
 
 class AIProviderError(Exception):
@@ -88,7 +92,15 @@ class AIProvider(ABC):
                 "Request rejected: context contains unsupported values."
             ) from None
 
-        scan_result = self.secret_scanner.scan(serialized_request)
+        try:
+            scan_result = _scan_and_validate_secret_content(
+                self.secret_scanner,
+                serialized_request,
+            )
+        except _SecretScanResultValidationError:
+            raise AIRequestSecurityError(
+                "Request rejected: security validation failed."
+            ) from None
 
         if scan_result.contains_private_key:
             raise AIRequestSecurityError(

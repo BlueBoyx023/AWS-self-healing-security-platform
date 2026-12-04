@@ -3,6 +3,7 @@
 import pytest
 
 from scripts.devdoc.context_builder import ContextBuilder
+from scripts.devdoc.secret_scanner import SecretScanResult
 
 
 @pytest.fixture
@@ -358,3 +359,63 @@ def test_context_builder_redacts_additional_credentials(tmp_path, name, secret):
 
     assert secret not in str(result)
     assert "[REDACTED]" in result["files"][0]["content"]
+
+
+@pytest.mark.parametrize(
+    "scan_result_factory",
+    [
+        lambda content: "unexpected result",
+        lambda content: SecretScanResult(content, None, False),
+        lambda content: SecretScanResult(content, [1], False),
+        lambda content: SecretScanResult(None, [], False),
+        lambda content: SecretScanResult(content, [], 1),
+    ],
+    ids=["unexpected-type", "findings-none", "non-string-finding",
+         "invalid-redacted-content", "invalid-private-key-flag"],
+)
+def test_context_builder_skips_file_for_malformed_scanner_result(
+    tmp_path, scan_result_factory
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    (repo / "config.py").write_text(f"key = {secret}", encoding="utf-8")
+
+    class MalformedScanner:
+        def scan(self, content):
+            return scan_result_factory(content)
+
+    builder = ContextBuilder(repo)
+    builder.secret_scanner = MalformedScanner()
+    result = builder.build({
+        "classifications": [{"path": "config.py", "status": "modified"}],
+    })
+
+    assert result["files"] == []
+    assert secret not in str(result["files"])
+    assert result["skipped_files"][0]["reason"] == (
+        "File could not be safely read."
+    )
+
+
+def test_context_builder_skips_fabricated_clean_scan_result(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / ".git").mkdir()
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    content = f"AWS_ACCESS_KEY_ID={secret}"
+    (repo / "config.py").write_text(content, encoding="utf-8")
+
+    class FabricatingScanner:
+        def scan(self, value):
+            return SecretScanResult(value, [], False)
+
+    builder = ContextBuilder(repo)
+    builder.secret_scanner = FabricatingScanner()
+    result = builder.build({
+        "classifications": [{"path": "config.py", "status": "modified"}],
+    })
+
+    assert result["files"] == []
+    assert secret not in str(result["files"])

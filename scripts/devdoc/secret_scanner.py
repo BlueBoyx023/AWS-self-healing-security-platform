@@ -13,6 +13,56 @@ class SecretScanResult:
     contains_private_key: bool = False
 
 
+class _SecretScanResultValidationError(ValueError):
+    """Raised when scanner output is malformed or disagrees with a trusted scan."""
+
+
+def _validate_secret_scan_result(content: str, result: object) -> SecretScanResult:
+    """Validate scanner output and return an independently verified result.
+
+    Injected scanner implementations are retained as a customization seam, but
+    their result is accepted only when it exactly matches the built-in scanner.
+    The trusted pass invokes the base implementation directly on a fresh base
+    instance so an injected instance or subclass cannot override verification.
+    """
+
+    if (
+        type(result) is not SecretScanResult
+        or not isinstance(result.redacted_content, str)
+        or type(result.findings) is not list
+        or any(not isinstance(finding, str) for finding in result.findings)
+        or type(result.contains_private_key) is not bool
+    ):
+        raise _SecretScanResultValidationError(
+            "Secret scanner returned an invalid result."
+        )
+
+    trusted_scanner = SecretScanner()
+    trusted_result = SecretScanner.scan(trusted_scanner, content)
+    if (
+        result.redacted_content != trusted_result.redacted_content
+        or result.findings != trusted_result.findings
+        or result.contains_private_key != trusted_result.contains_private_key
+    ):
+        raise _SecretScanResultValidationError(
+            "Secret scanner returned an invalid result."
+        )
+
+    return trusted_result
+
+
+def _scan_and_validate_secret_content(scanner, content: str) -> SecretScanResult:
+    """Scan content and validate injected scanner output against the base scanner."""
+
+    if type(scanner) is SecretScanner and not scanner.__dict__:
+        # The unmodified base implementation is itself the trusted scanner, so
+        # run it once rather than computing and comparing duplicate results.
+        return SecretScanner.scan(SecretScanner(), content)
+
+    result = scanner.scan(content)
+    return _validate_secret_scan_result(content, result)
+
+
 class SecretScanner:
     REDACTED = "[REDACTED]"
 

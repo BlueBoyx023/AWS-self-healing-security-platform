@@ -8,6 +8,10 @@ import os
 from typing import Any
 
 from scripts.devdoc.ai_provider import AIProvider, AIProviderError, AIRequest, AIResponse
+from scripts.devdoc.secret_scanner import (
+    SecretScanner,
+    _scan_and_validate_secret_content,
+)
 
 
 DEFAULT_MODEL = "gpt-4o-mini"
@@ -158,9 +162,19 @@ class OpenAIProvider(AIProvider):
             isinstance(request_id, str)
             and 0 < len(request_id) <= 128
             and all(char.isprintable() for char in request_id)
-            and not self.secret_scanner.scan(request_id).findings
         ):
-            metadata["request_id"] = request_id
+            try:
+                request_id_scan = _scan_and_validate_secret_content(
+                    self.secret_scanner,
+                    request_id,
+                )
+            except Exception:
+                # Request IDs are optional metadata. Scanner failures omit them
+                # without exposing either the ID or the scanner exception.
+                pass
+            else:
+                if not request_id_scan.findings:
+                    metadata["request_id"] = request_id
 
         usage = getattr(response, "usage", None)
         if usage is not None:

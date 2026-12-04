@@ -6,6 +6,8 @@ import scripts.devdoc.orchestrator as orchestrator_module
 from scripts.devdoc.ai_provider import AIProvider, AIResponse
 from scripts.devdoc.documentation_reviewer import ReviewResult
 from scripts.devdoc.orchestrator import DevDocOrchestrator
+from scripts.devdoc.output_validator import OutputValidator
+from scripts.devdoc.secret_scanner import SecretScanResult
 
 
 class MockProvider(AIProvider):
@@ -417,3 +419,45 @@ def test_malformed_provider_output_never_reaches_normal_reviewer(
     assert result["eligible_for_human_review"] is False
     assert result["review"].approved is False
     assert any(expected_issue in issue for issue in result["validation_failures"])
+
+
+@pytest.mark.parametrize("scanner_failure", ["malformed", "exception"])
+def test_output_scanner_failure_blocks_review_and_eligibility(scanner_failure):
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    content = (
+        "# Overview\nOverview.\n# Implementation\nDetails.\n"
+        f"# Testing\nTests.\nAWS_ACCESS_KEY_ID={secret}"
+    )
+
+    class Provider(AIProvider):
+        def _generate(self, request):
+            return AIResponse(content, "test", "test-model")
+
+    class BrokenScanner:
+        def scan(self, value):
+            if scanner_failure == "exception":
+                raise RuntimeError("synthetic scanner failure")
+            return SecretScanResult(value, [], False)
+
+    class ReviewerMustNotRun:
+        def review(self, **kwargs):
+            pytest.fail("reviewer ran after output scanner failure")
+
+    orchestrator = DevDocOrchestrator(".", Provider())
+    orchestrator.git_analyzer.analyze = lambda baseline: {"changes": []}
+    orchestrator.change_classifier.classify = lambda report: {"classifications": []}
+    orchestrator.context_builder.build = lambda report: {
+        "files": [{"path": "example.py", "content": "clean"}],
+        "summary": {},
+    }
+    orchestrator.output_validator = OutputValidator(BrokenScanner())
+    orchestrator.documentation_reviewer = ReviewerMustNotRun()
+
+    result = orchestrator.run()
+
+    assert result["eligible_for_human_review"] is False
+    assert result["output_validation"].valid is False
+    assert result["draft"].content == (
+        "# Output validation failed\nGenerated content was withheld."
+    )
+    assert secret not in result["draft"].content

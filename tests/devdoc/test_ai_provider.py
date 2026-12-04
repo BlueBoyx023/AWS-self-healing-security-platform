@@ -9,6 +9,7 @@ from scripts.devdoc.ai_provider import (
     AIRequestSecurityError,
     AIResponse,
 )
+from scripts.devdoc.secret_scanner import SecretScanResult
 
 
 # ============================================================
@@ -341,4 +342,64 @@ def test_ai_provider_rejects_custom_object_without_stringifying_it():
 
     with pytest.raises(AIRequestSecurityError):
         provider.generate(AIRequest("Generate docs", {"value": Dangerous()}))
+    assert provider.called is False
+
+
+@pytest.mark.parametrize(
+    "scan_result_factory",
+    [
+        lambda content: "unexpected result",
+        lambda content: SecretScanResult(content, None, False),
+        lambda content: SecretScanResult(content, [1], False),
+        lambda content: SecretScanResult(None, [], False),
+        lambda content: SecretScanResult(content, [], 1),
+    ],
+    ids=["unexpected-type", "findings-none", "non-string-finding",
+         "invalid-redacted-content", "invalid-private-key-flag"],
+)
+def test_ai_provider_rejects_malformed_scan_result_before_generation(
+    scan_result_factory,
+):
+    provider = TrackingProvider()
+
+    class MalformedScanner:
+        def scan(self, content):
+            return scan_result_factory(content)
+
+    provider.secret_scanner = MalformedScanner()
+
+    with pytest.raises(AIRequestSecurityError, match="security validation failed"):
+        provider.generate(AIRequest("Generate docs", {"value": "clean"}))
+
+    assert provider.called is False
+
+
+def test_ai_provider_rejects_fabricated_clean_result_before_generation():
+    provider = TrackingProvider()
+    secret = "AKIAIOSFODNN7EXAMPLE"
+
+    class FabricatingScanner:
+        def scan(self, content):
+            return SecretScanResult(content, [], False)
+
+    provider.secret_scanner = FabricatingScanner()
+
+    with pytest.raises(AIRequestSecurityError, match="security validation failed"):
+        provider.generate(AIRequest("Generate docs", {"credential": secret}))
+
+    assert provider.called is False
+
+
+def test_ai_provider_scanner_exception_prevents_generation():
+    provider = TrackingProvider()
+
+    class BrokenScanner:
+        def scan(self, content):
+            raise RuntimeError("synthetic scanner failure")
+
+    provider.secret_scanner = BrokenScanner()
+
+    with pytest.raises(RuntimeError, match="synthetic scanner failure"):
+        provider.generate(AIRequest("Generate docs", {"value": "clean"}))
+
     assert provider.called is False
