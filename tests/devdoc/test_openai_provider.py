@@ -75,6 +75,24 @@ def test_openai_provider_maps_request_and_structured_response():
     }
 
 
+def test_injected_client_without_with_options_has_no_configured_timeout():
+    class UnconfigurableClient:
+        def __init__(self):
+            self.responses = FakeResponses(make_response("# Overview\nDraft"))
+
+    client = UnconfigurableClient()
+    provider = OpenAIProvider(client=client, timeout=0.01)
+
+    result = provider.generate(AIRequest("Write a draft", {"files": []}))
+
+    # Injected clients without with_options() are used as supplied; the
+    # provider cannot impose its timeout setting on their transport.
+    assert provider.client is client
+    assert provider.timeout == 0.01
+    assert len(client.responses.calls) == 1
+    assert result.content == "# Overview\nDraft"
+
+
 def test_secret_request_is_rejected_before_sdk_invocation():
     client = FakeClient(make_response("Draft"))
     provider = OpenAIProvider(client=client)

@@ -254,6 +254,84 @@ def test_orchestrator_propagates_analysis_errors(monkeypatch):
         orchestrator.run()
 
 
+def test_provider_exception_propagates_without_successful_result(monkeypatch):
+    class ExplodingProvider(AIProvider):
+        def _generate(self, request):
+            raise RuntimeError("unexpected provider failure")
+
+    orchestrator = DevDocOrchestrator(".", ExplodingProvider())
+    orchestrator.git_analyzer.analyze = lambda baseline: {"changes": []}
+    orchestrator.change_classifier.classify = lambda report: {"classifications": []}
+    orchestrator.context_builder.build = lambda report: {"files": [{"path": "x", "content": "ok"}]}
+
+    result = None
+    with pytest.raises(RuntimeError, match="unexpected provider failure"):
+        result = orchestrator.run()
+
+    assert result is None
+
+
+def test_provider_exception_never_invokes_reviewer(monkeypatch):
+    class ExplodingProvider(AIProvider):
+        def _generate(self, request):
+            raise RuntimeError("provider failed")
+
+    class ReviewerMustNotRun:
+        def __init__(self):
+            pass
+
+        def review(self, **kwargs):
+            pytest.fail("reviewer ran after provider failure")
+
+    monkeypatch.setattr(
+        orchestrator_module, "DocumentationReviewer", ReviewerMustNotRun
+    )
+    orchestrator = DevDocOrchestrator(".", ExplodingProvider())
+    orchestrator.git_analyzer.analyze = lambda baseline: {"changes": []}
+    orchestrator.change_classifier.classify = lambda report: {"classifications": []}
+    orchestrator.context_builder.build = lambda report: {"files": [{"path": "x", "content": "ok"}]}
+
+    with pytest.raises(RuntimeError, match="provider failed"):
+        orchestrator.run()
+
+
+def test_partial_provider_output_is_not_returned_or_reviewed(monkeypatch):
+    partial_text = "# Overview\nPARTIAL-PROVIDER-OUTPUT"
+
+    class PartialThenFailingProvider(AIProvider):
+        def __init__(self):
+            super().__init__()
+            self.partial_text = None
+
+        def _generate(self, request):
+            self.partial_text = partial_text
+            raise RuntimeError("provider failed after partial output")
+
+    class ReviewerMustNotRun:
+        def __init__(self):
+            pass
+
+        def review(self, draft, document_type):
+            pytest.fail("reviewer received partial provider output")
+
+    monkeypatch.setattr(
+        orchestrator_module, "DocumentationReviewer", ReviewerMustNotRun
+    )
+    provider = PartialThenFailingProvider()
+    orchestrator = DevDocOrchestrator(".", provider)
+    orchestrator.git_analyzer.analyze = lambda baseline: {"changes": []}
+    orchestrator.change_classifier.classify = lambda report: {"classifications": []}
+    orchestrator.context_builder.build = lambda report: {"files": [{"path": "x", "content": "ok"}]}
+
+    result = None
+    with pytest.raises(RuntimeError, match="provider failed after partial output"):
+        result = orchestrator.run()
+
+    assert provider.partial_text == partial_text
+    assert result is None
+    assert partial_text not in repr(result)
+
+
 def test_orchestrator_requires_valid_ai_provider():
     with pytest.raises(TypeError):
         DevDocOrchestrator(
