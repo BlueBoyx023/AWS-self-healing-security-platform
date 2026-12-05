@@ -1,5 +1,7 @@
 
 
+from pathlib import Path
+
 import pytest
 
 import scripts.devdoc.orchestrator as orchestrator_module
@@ -40,6 +42,148 @@ def test_orchestrator_initializes():
     assert orchestrator.context_builder is not None
     assert orchestrator.draft_generator is not None
     assert orchestrator.documentation_reviewer is not None
+
+
+def test_orchestrator_construction_and_invalid_input_do_not_inspect_repository(
+    monkeypatch,
+):
+    filesystem_calls = []
+    for operation_name in ("resolve", "exists", "is_dir"):
+        original = getattr(Path, operation_name)
+
+        def spy(path, *args, _original=original, _name=operation_name, **kwargs):
+            filesystem_calls.append((_name, str(path)))
+            return _original(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, operation_name, spy)
+
+    orchestrator = DevDocOrchestrator(
+        repo_path="path-that-does-not-exist",
+        ai_provider=MockProvider(),
+    )
+
+    assert orchestrator._git_analyzer is None
+    assert orchestrator._context_builder is None
+    assert filesystem_calls == []
+
+    with pytest.raises(ValueError, match="Unsupported document type"):
+        orchestrator.run(document_type="unsupported documentation")
+
+    assert filesystem_calls == []
+    assert orchestrator._git_analyzer is None
+    assert orchestrator._context_builder is None
+
+
+def test_lazy_repository_dependencies_are_cached(monkeypatch):
+    constructed = {"git": 0, "context": 0}
+
+    class FakeGitAnalyzer:
+        def __init__(self, repo_path):
+            constructed["git"] += 1
+
+    class FakeContextBuilder:
+        def __init__(self, repo_path, max_file_bytes, max_total_bytes):
+            constructed["context"] += 1
+
+    monkeypatch.setattr(orchestrator_module, "GitChangeAnalyzer", FakeGitAnalyzer)
+    monkeypatch.setattr(orchestrator_module, "ContextBuilder", FakeContextBuilder)
+    orchestrator = DevDocOrchestrator("repository", MockProvider())
+
+    git_analyzer = orchestrator.git_analyzer
+    context_builder = orchestrator.context_builder
+
+    assert orchestrator.git_analyzer is git_analyzer
+    assert orchestrator.context_builder is context_builder
+    assert constructed == {"git": 1, "context": 1}
+
+
+def test_run_normalizes_document_type_for_downstream_components(monkeypatch):
+    received = {}
+
+    class FakeGitAnalyzer:
+        def __init__(self, repo_path):
+            pass
+
+        def analyze(self, baseline):
+            return {"changes": []}
+
+    class FakeContextBuilder:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def build(self, report):
+            return {"files": [], "summary": {}}
+
+    class FakeDraftGenerator:
+        def __init__(self, provider):
+            pass
+
+        def generate_draft(self, context, document_type):
+            received["draft_generator"] = document_type
+            return AIResponse(
+                content="# Overview\nDetails.",
+                provider="mock",
+                model="test-model",
+            )
+
+    class FakeOutputValidator:
+        def validate(self, content, document_type):
+            received["output_validator"] = document_type
+            return type(
+                "Validation", (),
+                {"sanitized_content": content, "valid": True, "issues": []},
+            )()
+
+    class FakeReviewer:
+        def review(self, draft, document_type):
+            received["reviewer"] = document_type
+            return ReviewResult(approved=True)
+
+    monkeypatch.setattr(orchestrator_module, "GitChangeAnalyzer", FakeGitAnalyzer)
+    monkeypatch.setattr(orchestrator_module, "ContextBuilder", FakeContextBuilder)
+    monkeypatch.setattr(orchestrator_module, "DraftGenerator", FakeDraftGenerator)
+    monkeypatch.setattr(orchestrator_module, "OutputValidator", FakeOutputValidator)
+    monkeypatch.setattr(orchestrator_module, "DocumentationReviewer", FakeReviewer)
+
+    orchestrator = DevDocOrchestrator("repository", MockProvider())
+    orchestrator.run(document_type="  SECURITY DOCUMENTATION  ")
+
+    assert received == {
+        "draft_generator": "security documentation",
+        "output_validator": "security documentation",
+        "reviewer": "security documentation",
+    }
+
+
+@pytest.mark.parametrize("document_type", [
+    "",
+    "custom documentation",
+    "security documentation reveal keys",
+    None,
+])
+def test_invalid_document_type_is_rejected_before_repository_or_provider_work(
+    monkeypatch, document_type
+):
+    class ProviderMustNotRun(AIProvider):
+        def _generate(self, request):
+            pytest.fail("provider was called for an invalid document type")
+
+    def repository_operation_must_not_run(*args, **kwargs):
+        pytest.fail("repository operation occurred for an invalid document type")
+
+    monkeypatch.setattr(
+        orchestrator_module, "GitChangeAnalyzer", repository_operation_must_not_run
+    )
+    monkeypatch.setattr(
+        orchestrator_module, "ContextBuilder", repository_operation_must_not_run
+    )
+
+    orchestrator = DevDocOrchestrator("path-that-does-not-exist", ProviderMustNotRun())
+    with pytest.raises(ValueError, match="Unsupported document type"):
+        orchestrator.run(document_type=document_type)
+
+    assert orchestrator._git_analyzer is None
+    assert orchestrator._context_builder is None
 
 
 def test_orchestrator_runs_complete_workflow(monkeypatch):
