@@ -11,6 +11,7 @@ from scripts.devdoc.draft_generator import DraftGenerator
 from scripts.devdoc.git_analyzer import GitChangeAnalyzer
 from scripts.devdoc.output_validator import OutputValidator
 from scripts.devdoc.documentation_reviewer import ReviewResult
+from scripts.devdoc.document_types import validate_document_type
 
 
 class DevDocOrchestrator:
@@ -26,20 +27,43 @@ class DevDocOrchestrator:
     ):
         self.repo_path = repo_path
         self.baseline = baseline
-
-        self.git_analyzer = GitChangeAnalyzer(repo_path)
+        self._git_analyzer = None
+        self._context_builder = None
+        self.max_file_bytes = max_file_bytes
+        self.max_total_bytes = max_total_bytes
         self.change_classifier = ChangeClassifier()
-        self.context_builder = ContextBuilder(
-            repo_path,
-            max_file_bytes=max_file_bytes,
-            max_total_bytes=max_total_bytes,
-        )
         self.draft_generator = DraftGenerator(ai_provider)
         self.documentation_reviewer = DocumentationReviewer()
         self.output_validator = OutputValidator()
 
+    @property
+    def git_analyzer(self):
+        if self._git_analyzer is None:
+            self._git_analyzer = GitChangeAnalyzer(self.repo_path)
+        return self._git_analyzer
+
+    @git_analyzer.setter
+    def git_analyzer(self, analyzer):
+        self._git_analyzer = analyzer
+
+    @property
+    def context_builder(self):
+        if self._context_builder is None:
+            self._context_builder = ContextBuilder(
+                self.repo_path,
+                max_file_bytes=self.max_file_bytes,
+                max_total_bytes=self.max_total_bytes,
+            )
+        return self._context_builder
+
+    @context_builder.setter
+    def context_builder(self, builder):
+        self._context_builder = builder
+
     def run(self, document_type="technical documentation"):
         """Run the workflow and return drafts for human review."""
+
+        document_type = validate_document_type(document_type)
 
         # Step 1: Detect repository changes.
         change_report = self.git_analyzer.analyze(
