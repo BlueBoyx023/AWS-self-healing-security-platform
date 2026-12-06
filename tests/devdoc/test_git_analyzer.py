@@ -318,3 +318,22 @@ def test_deleted_files_are_not_included_as_context(git_repo):
     assert report["changes"] == [{"path": "README.md", "status": "deleted"}]
     assert context["files"] == []
     assert context["skipped_files"][0]["path"] == "README.md"
+
+
+def test_repeated_analyze_reflects_new_repository_changes(git_repo):
+    analyzer = GitChangeAnalyzer(git_repo)
+    (git_repo / "README.md").write_text("# First update\n", encoding="utf-8")
+    first = analyzer.analyze("HEAD")
+
+    (git_repo / "new_module.py").write_text("VALUE = 2\n", encoding="utf-8")
+    (git_repo / ".env").write_text("API_KEY=must-not-appear\n", encoding="utf-8")
+    second = analyzer.analyze("HEAD")
+
+    assert {change["path"] for change in first["changes"]} == {"README.md"}
+    assert {change["path"] for change in second["changes"]} == {
+        "README.md", "new_module.py",
+    }
+    assert second["summary"]["total_changes"] == 2
+    assert not any(change["path"] == ".env" for change in second["changes"])
+    assert "must-not-appear" not in repr(second)
+    assert analyzer.repository == git_repo.resolve()
