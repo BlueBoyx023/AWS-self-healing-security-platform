@@ -419,3 +419,29 @@ def test_context_builder_skips_fabricated_clean_scan_result(tmp_path):
 
     assert result["files"] == []
     assert secret not in str(result["files"])
+
+
+def test_repeated_build_reads_updated_file_and_rescans_secrets(repository):
+    path = repository / "example.py"
+    path.write_text("VALUE = 'first-run'\n", encoding="utf-8")
+    builder = ContextBuilder(repository)
+    scanner = builder.secret_scanner
+    report = {"classifications": [
+        {"path": "example.py", "status": "modified"},
+    ]}
+
+    first = builder.build(report)
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    second_content = f"AWS_ACCESS_KEY_ID={secret}\n"
+    path.write_text(second_content, encoding="utf-8")
+    second = builder.build(report)
+
+    assert first["files"][0]["content"] == "VALUE = 'first-run'\n"
+    assert "first-run" not in second["files"][0]["content"]
+    assert secret not in second["files"][0]["content"]
+    assert "[REDACTED]" in second["files"][0]["content"]
+    assert second["summary"]["collected_files"] == 1
+    assert second["summary"]["total_bytes"] == len(
+        second["files"][0]["content"].encode("utf-8")
+    )
+    assert builder.secret_scanner is scanner

@@ -605,3 +605,169 @@ def test_output_scanner_failure_blocks_review_and_eligibility(scanner_failure):
         "# Output validation failed\nGenerated content was withheld."
     )
     assert secret not in result["draft"].content
+
+
+def _configure_repeated_run(orchestrator, drafts, observations):
+    changes = [{"path": "run.py", "status": "modified"}]
+    contexts = [
+        {"files": [{"path": "run.py", "content": f"context-{i}"}],
+         "summary": {"run": i}}
+        for i in (1, 2)
+    ]
+    counter = {"value": 0}
+
+    def analyze(baseline):
+        index = counter["value"]
+        observations.append(("analyze", index, baseline))
+        return {"changes": [dict(changes[0], run=index + 1)],
+                "summary": {"run": index + 1}}
+
+    def build(report):
+        index = counter["value"]
+        observations.append(("context", index, report))
+        counter["value"] += 1
+        return contexts[index]
+
+    class Generator:
+        def generate_draft(self, context, document_type):
+            index = context["summary"]["run"] - 1
+            observations.append(("generate", index, document_type))
+            return AIResponse(drafts[index], "mock", "test-model")
+
+    class Reviewer:
+        def review(self, draft, document_type):
+            observations.append(("review", draft, document_type))
+            return ReviewResult(approved=True)
+
+    orchestrator.git_analyzer.analyze = analyze
+    orchestrator.context_builder.build = build
+    orchestrator.draft_generator = Generator()
+    orchestrator.documentation_reviewer = Reviewer()
+
+
+def test_repeated_successful_runs_return_current_execution_results():
+    drafts = [
+        "# Overview\nFirst overview.\n# Implementation\nFirst details.\n# Testing\nFirst tests.",
+        "# Overview\nSecond overview.\n# Implementation\nSecond details.\n# Testing\nSecond tests.",
+    ]
+    observations = []
+    orchestrator = DevDocOrchestrator(".", MockProvider())
+    _configure_repeated_run(orchestrator, drafts, observations)
+    analyzer, builder = orchestrator.git_analyzer, orchestrator.context_builder
+
+    first = orchestrator.run()
+    second = orchestrator.run()
+
+    assert first["draft"].content == drafts[0]
+    assert second["draft"].content == drafts[1]
+    assert second["changes"]["changes"][0]["run"] == 2
+    assert second["context_summary"] == {"run": 2}
+    assert second["output_validation"].valid is True
+    assert second["eligible_for_human_review"] is True
+    assert [call[1] for call in observations if call[0] == "review"] == drafts
+    assert orchestrator.git_analyzer is analyzer
+    assert orchestrator.context_builder is builder
+
+
+@pytest.mark.parametrize("order", ["invalid_then_valid", "valid_then_invalid"])
+def test_repeated_runs_revalidate_output_and_isolate_approval(order):
+    safe = "# Overview\nDetails.\n# Implementation\nDetails.\n# Testing\nTests."
+    secret = "AKIAIOSFODNN7EXAMPLE"
+    unsafe = safe + f"\nAWS_ACCESS_KEY_ID={secret}"
+    drafts = [unsafe, safe] if order == "invalid_then_valid" else [safe, unsafe]
+    observations = []
+    orchestrator = DevDocOrchestrator(".", MockProvider())
+    _configure_repeated_run(orchestrator, drafts, observations)
+
+    first = orchestrator.run()
+    second = orchestrator.run()
+
+    invalid, valid = ((first, second) if order == "invalid_then_valid"
+                      else (second, first))
+    assert invalid["output_validation"].valid is False
+    assert invalid["eligible_for_human_review"] is False
+    assert invalid["review"].approved is False
+    assert invalid["validation_failures"] == invalid["output_validation"].issues
+    assert "AWS access key" in invalid["output_validation"].secret_findings
+    assert any("secret" in issue.lower() or "credential" in issue.lower()
+               or "access key" in issue.lower()
+               for issue in invalid["validation_failures"])
+    assert secret not in invalid["draft"].content
+    assert valid["output_validation"].valid is True
+    assert valid["eligible_for_human_review"] is True
+    assert valid["review"].approved is True
+    reviewed = [call[1] for call in observations if call[0] == "review"]
+    assert reviewed == [safe]
+    assert secret not in repr(reviewed)
+
+
+def test_failed_run_then_successful_run_has_no_stale_result():
+    observations = []
+    orchestrator = DevDocOrchestrator(".", MockProvider())
+    second_draft = (
+        "# Overview\nSecond.\n# Implementation\nDetails.\n# Testing\nTests."
+    )
+    partial_marker = "FIRST-PARTIAL-SECRET-MARKER"
+    _configure_repeated_run(
+        orchestrator,
+        ["# Overview\nUnused first response.", second_draft],
+        observations,
+    )
+
+    class StatefulGenerator:
+        def __init__(self):
+            self.invocations = 0
+            self.partial_execution_data = None
+
+        def generate_draft(self, context, document_type):
+            self.invocations += 1
+            if self.invocations == 1:
+                self.partial_execution_data = {
+                    "context": context,
+                    "partial_content": partial_marker,
+                }
+                raise RuntimeError("first generation failed")
+            return AIResponse(second_draft, "mock", "test-model")
+
+    generator = StatefulGenerator()
+    orchestrator.draft_generator = generator
+
+    with pytest.raises(RuntimeError, match="first generation failed"):
+        orchestrator.run()
+    second = orchestrator.run()
+
+    assert generator.invocations == 2
+    assert generator.partial_execution_data["partial_content"] == partial_marker
+    assert second["draft"].content == second_draft
+    assert second["output_validation"].valid is True
+    assert second["eligible_for_human_review"] is True
+    assert [call[1] for call in observations if call[0] == "review"] == [
+        second_draft
+    ]
+    assert partial_marker not in repr(second)
+
+
+def test_mutating_previous_result_does_not_contaminate_next_run():
+    drafts = [
+        "# Overview\nFirst.\n# Implementation\nDetails.\n# Testing\nTests.",
+        "# Overview\nSecond.\n# Implementation\nDetails.\n# Testing\nTests.",
+    ]
+    observations = []
+    orchestrator = DevDocOrchestrator(".", MockProvider())
+    _configure_repeated_run(orchestrator, drafts, observations)
+    first = orchestrator.run()
+    first["changes"]["changes"].append({"path": "injected.py", "status": "added"})
+    first["classification"]["classifications"].append({"path": "injected.py"})
+    first["validation_failures"].append("caller-injected failure")
+    first["review"].issues.append("caller-injected issue")
+    first["draft"].content = "caller-injected draft"
+
+    second = orchestrator.run()
+
+    assert second["changes"]["changes"] == [
+        {"path": "run.py", "status": "modified", "run": 2}
+    ]
+    assert second["classification"]["classifications"][0]["path"] == "run.py"
+    assert second["validation_failures"] == []
+    assert second["review"].issues == []
+    assert second["draft"].content == drafts[1]
