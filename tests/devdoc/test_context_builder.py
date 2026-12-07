@@ -170,6 +170,58 @@ def test_reject_path_traversal(repository, builder):
     assert result["summary"]["skipped_files"] == 1
 
 
+def _create_symlink_or_skip(link, target, *, target_is_directory=False):
+    try:
+        link.symlink_to(target, target_is_directory=target_is_directory)
+    except (NotImplementedError, OSError) as error:
+        if isinstance(error, OSError) and getattr(error, "winerror", None) != 1314 and error.errno not in {1, 5}:
+            raise
+        pytest.skip(f"Symbolic links are unavailable: {error}")
+
+
+def test_collect_internal_symlink_to_eligible_file(repository, builder):
+    target = repository / "source.py"
+    target.write_text("VALUE = 1\n", encoding="utf-8")
+    _create_symlink_or_skip(repository / "alias.py", target)
+
+    result = builder.build({"classifications": [{"path": "alias.py"}]})
+
+    assert result["summary"]["collected_files"] == 1
+    assert result["files"][0]["content"] == "VALUE = 1\n"
+
+
+def test_skip_symlink_pointing_outside_repository(repository, builder):
+    outside = repository.parent / "outside.py"
+    outside.write_text("OUTSIDE = True\n", encoding="utf-8")
+    _create_symlink_or_skip(repository / "outside_link.py", outside)
+
+    result = builder.build({"classifications": [{"path": "outside_link.py"}]})
+
+    assert result["files"] == []
+    assert result["summary"]["skipped_files"] == 1
+
+
+def test_skip_dangling_symlink(repository, builder):
+    _create_symlink_or_skip(repository / "dangling.py", repository / "missing.py")
+
+    result = builder.build({"classifications": [{"path": "dangling.py"}]})
+
+    assert result["files"] == []
+    assert result["summary"]["skipped_files"] == 1
+
+
+def test_skip_cyclic_symlink(repository, builder):
+    first = repository / "first.py"
+    second = repository / "second.py"
+    _create_symlink_or_skip(first, second)
+    _create_symlink_or_skip(second, first)
+
+    result = builder.build({"classifications": [{"path": "first.py"}]})
+
+    assert result["files"] == []
+    assert result["summary"]["skipped_files"] == 1
+
+
 def test_missing_file_is_skipped(builder):
     result = builder.build({
         "classifications": [

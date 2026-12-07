@@ -34,6 +34,12 @@ jobs:
       - name: Generate test results
         run: python scripts/update_test_results.py
 
+      - name: Run ContextBuilder tests
+        run: python -m pytest -q tests/devdoc/test_context_builder.py
+
+      - name: Run DevDoc tests
+        run: python -m pytest -q tests/devdoc
+
       - name: Generate documentation inventory
         run: python scripts/generate_docs.py
 
