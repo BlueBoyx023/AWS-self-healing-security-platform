@@ -35,10 +35,20 @@ jobs:
         run: python scripts/update_test_results.py
 
       - name: Run ContextBuilder tests
-        run: python -m pytest -q tests/devdoc/test_context_builder.py
+        run: python -m pytest -v -rs --junitxml=context-builder-junit.xml tests/devdoc/test_context_builder.py
 
       - name: Run DevDoc tests
-        run: python -m pytest -q tests/devdoc
+        run: python -m pytest -v -rs --junitxml=devdoc-suite-junit.xml tests/devdoc
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: devdoc-test-reports
+          path: |
+            context-builder-junit.xml
+            devdoc-suite-junit.xml
+          if-no-files-found: warn
 
       - name: Generate documentation inventory
         run: python scripts/generate_docs.py
