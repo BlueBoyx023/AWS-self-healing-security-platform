@@ -1,7 +1,67 @@
 ﻿
 # AWS Self-Healing Security Platform
 
+## Current Handover — IAM-03A Stage 1.3A — 12 December 2026
+
+### Store security progress
+
+Stage 1.3A store-security work adds sanitized reservation and proposal status views, removes the public reservation-release API, keeps conditional release checks bound to proposal ID, owner token, generation, event record, and terminal state, and confirms that legacy approval, rejection, and expiry methods fail closed. Owner and grant tokens are not returned by the status APIs. This is a **provisional, narrow acceptance of the Stage 1.3A store scope**; independent source review is still pending. It is not acceptance of the complete IAM-03A workflow.
+
+The focused command `python -B -m unittest tests.test_approval_workflow tests.test_idempotency` passed: **44 tests** across `tests/test_approval_workflow.py` and `tests/test_idempotency.py`.
+
+### Commit and test integrity
+
+The current pushed commit is `f6d61bfe1964438c210b87f3a7b0a4967b57d9d3` (`test(iam): add approval workflow security coverage`). It contains test changes, not the current store-security implementation. Its committed approval tests and `tests/test_remediation_engine.py` helper still expect obsolete direct approval/grant behavior. The remediation helper uses old store arguments and calls the legacy approval method; it does not represent audit-confirmed grant issuance and is incompatible with the current working-tree APIs. Correct test integrity before treating those committed tests as evidence for approval security.
+
+### Incomplete work and safety
+
+Trusted production authorization, audit-confirmed grant issuance, and orchestrator integration remain incomplete. Successful approved execution and grant-consumption integration tests must wait until those controls exist. **Live S3 execution remains disabled.**
+
+### Next action
+
+Correct the obsolete test expectations and test-helper/API mismatch before proceeding to Stage 1.3B. Do not restore direct approval methods as grant issuers or add unaudited grant fixtures.
+
 ## Development Handover Checkpoint
+
+**Checkpoint date:** 8 December 2026
+**Branch:** `feature/devdoc-repeated-execution-state-isolation`
+**Verified commit:** `0681e1c973b3cddedae8ea1e5be692e22e8a47a7`
+
+## Current Handover — 8 December 2026
+
+### Task 5 — ContextBuilder symlink handling and CI evidence — complete
+
+GitHub Actions run [48096213191](https://github.com/BlueBoyx023/AWS-self-healing-security-platform/actions/runs/48096213191) verified commit `0681e1c` on Ubuntu 26.04 with Python 3.14.10. The ContextBuilder tests passed (34 passed); the full DevDoc suite passed (479 passed); pytest reported 0 skipped tests. All four symlink regression tests passed: internal links to eligible repository files were collected, while external, dangling, and cyclic links were skipped by ContextBuilder.
+
+The workflow generated `context-builder-junit.xml` and `devdoc-suite-junit.xml`, then uploaded both in the `devdoc-test-reports` artifact. The full Documentation and Test Validation workflow completed successfully.
+
+### Roadmap and next work
+
+- DevDoc prompt-injection testing for untrusted project-file content is covered by `tests/devdoc/test_prompt_injection_integration.py` and is now marked complete in the README roadmap.
+- Recommended next development task: design and review least-privilege IAM policies before planning isolated AWS integration testing. Live AWS activity remains a separate, explicitly planned task.
+
+---
+
+**Checkpoint date:** 1 December 2026
+**Next session:** 2 December 2026
+
+## Current Handover — 1 December 2026
+
+### Completed today
+
+- Clarified the DevDoc generated-output checks in `docs/devdoc-security.md`.
+- Added an OutputValidator regression test confirming credentials are redacted even when generated output contains an unclosed HTML comment. The focused suite passed (94 tests).
+- Reviewed OutputValidator error reporting; no production change was warranted. The focused suite passed (94 tests), and `git diff --check` passed.
+- Clarified the DevDoc component sequence and validation-to-review handoff in `architecture/architecture.md`. Documentation validation passed with 0 errors and 0 warnings; orchestrator tests passed (10 tests).
+
+### Plan for 2 December
+
+1. Review the DevDoc documentation updates and the current branch state before making further changes.
+2. Continue the existing DevDoc backlog by testing prompt-injection content in project files and reviewing document-type handling.
+3. Run the relevant focused tests and documentation validation for any changes.
+4. Then return to AWS least-privilege IAM and deployment-readiness work. Keep live AWS activity separate from local testing.
+
+---
 
 **Checkpoint date:** 24 November 2026
 **Next session:** 25 November 2026 or when resumed
