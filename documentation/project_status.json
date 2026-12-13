@@ -1,5 +1,5 @@
 ﻿{
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "project": {
     "name": "AWS Self-Healing Security Platform",
     "repository": "BlueBoyx023/AWS-self-healing-security-platform",
@@ -16,8 +16,38 @@
     "stage": "local_implementation_and_testing",
     "deployment_status": "not_deployed",
     "default_dry_run": true,
-    "last_verified_checkpoint": "2026-11-22",
-    "current_milestone": "devdoc_security_hardening_complete_prompt_injection_tests_next"
+    "last_verified_checkpoint": "2026-12-08",
+    "current_milestone": "devdoc_task_5_context_builder_symlink_handling_verified",
+    "latest_verification": {
+      "task": "Task 5: ContextBuilder Symlink Handling and CI Evidence",
+      "branch": "feature/devdoc-repeated-execution-state-isolation",
+      "commit": "0681e1c973b3cddedae8ea1e5be692e22e8a47a7",
+      "github_actions_run_id": 48096213191,
+      "workflow": "Documentation and Test Validation",
+      "runner": "Ubuntu 26.04",
+      "python_version": "3.14.10",
+      "contextbuilder_tests": {
+        "passed": 34,
+        "failed": 0,
+        "pytest_skipped": 0
+      },
+      "devdoc_suite": {
+        "passed": 479,
+        "failed": 0,
+        "pytest_skipped": 0
+      },
+      "symlink_regressions": {
+        "internal_symlink_allowed": "passed",
+        "external_symlink_rejected": "passed",
+        "dangling_symlink_skipped": "passed",
+        "cyclic_symlink_skipped": "passed"
+      },
+      "junit_reports": [
+        "context-builder-junit.xml",
+        "devdoc-suite-junit.xml"
+      ],
+      "artifact": "devdoc-test-reports"
+    }
   },
   "components": [
     {"id": "event_validator", "name": "Event Validation", "status": "implemented"},
@@ -57,6 +87,222 @@
     {"id": "live_aws_integration", "status": "pending"},
     {"id": "terraform_deployment", "status": "pending"}
   ],
+  "capability_assessment": {
+    "evidence_provenance_policy": {
+      "record_status": "declared_unverified",
+      "independent_verification": "not_performed_by_schema_validator"
+    },
+    "legacy_status_semantics": {
+      "implemented": "The module or control exists; this does not establish workflow integration, effectiveness, or production readiness.",
+      "implemented_local_review_workflow": "A local review workflow exists; this does not establish authenticated approval or production integration.",
+      "implemented_and_locally_tested": "The module or control exists and has local test evidence; this does not establish workflow integration or production readiness.",
+      "pending": "The requirement is incomplete."
+    },
+    "legacy_component_id_mapping": {
+      "canonical_only_ids": ["approval_workflow"],
+      "legacy_components_cover_other_required_capabilities": true
+    },
+    "capabilities": [
+      {
+        "id": "event_validator",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "integrated",
+        "reachability": "reachable",
+        "facts": {},
+        "verification_evidence": [],
+        "blockers": [],
+        "limitations": []
+      },
+      {
+        "id": "policy_engine",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "partial",
+        "reachability": "reachable",
+        "facts": {
+          "authorization_boundary": "caller_supplied_bucket_allowlist"
+        },
+        "verification_evidence": [],
+        "blockers": [],
+        "limitations": [
+          "Uses a caller-provided bucket allowlist; it is not an independent trusted IAM authorization boundary."
+        ]
+      },
+      {
+        "id": "s3_remediation",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "blocked",
+        "reachability": "blocked",
+        "facts": {
+          "live_execution": "disabled"
+        },
+        "verification_evidence": [],
+        "blockers": ["approval_grant_not_passed_to_remediation"],
+        "limitations": ["LIVE S3 execution is disabled; remediation fails closed without a valid grant."]
+      },
+      {
+        "id": "verification_engine",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "partial",
+        "reachability": "blocked",
+        "facts": {},
+        "verification_evidence": [],
+        "blockers": ["remediation_grant_block_prevents_post_remediation_verification"],
+        "limitations": ["The current orchestrated path cannot reach post-remediation S3 verification because no approval grant is passed to remediation."]
+      },
+      {
+        "id": "orchestrator",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "partial",
+        "reachability": "partially_reachable",
+        "facts": {},
+        "verification_evidence": [],
+        "blockers": [],
+        "limitations": ["The orchestrator does not provide a valid approval grant to remediation."]
+      },
+      {
+        "id": "audit_logger",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "partial",
+        "reachability": "partially_reachable",
+        "facts": {},
+        "verification_evidence": [],
+        "blockers": [],
+        "limitations": ["Audit-confirmed production grant issuance is not implemented."]
+      },
+      {
+        "id": "metrics",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "partial",
+        "reachability": "partially_reachable",
+        "facts": {},
+        "verification_evidence": [],
+        "blockers": [],
+        "limitations": []
+      },
+      {
+        "id": "error_handler",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "integrated",
+        "reachability": "reachable",
+        "facts": {},
+        "verification_evidence": [],
+        "blockers": [],
+        "limitations": []
+      },
+      {
+        "id": "idempotency",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "partial",
+        "reachability": "reachable",
+        "facts": {
+          "state_persistence": "process_local"
+        },
+        "verification_evidence": [],
+        "blockers": [],
+        "limitations": ["State is in-memory and process-local; it is neither durable nor distributed."]
+      },
+      {
+        "id": "lease_processing",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "partial",
+        "reachability": "reachable",
+        "facts": {},
+        "verification_evidence": [],
+        "blockers": [],
+        "limitations": ["Coordination is process-local and does not provide distributed locking."]
+      },
+      {
+        "id": "stale_event_recovery",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "partial",
+        "reachability": "reachable",
+        "facts": {},
+        "verification_evidence": [],
+        "blockers": [],
+        "limitations": ["Recovery state is process-local and is not durable across process failure."]
+      },
+      {
+        "id": "devdoc",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "not_applicable",
+        "reachability": "not_applicable",
+        "facts": {},
+        "verification_evidence": [],
+        "blockers": [],
+        "limitations": [
+          "DevDoc verification does not establish IAM or live AWS behavior.",
+          "The legacy verification record has a commit and run ID but no verified timestamp, so it is not promoted as schema 1.1 evidence."
+        ]
+      },
+      {
+        "id": "documentation_tools",
+        "implementation_status": "implemented",
+        "workflow_integration_status": "not_applicable",
+        "reachability": "not_applicable",
+        "facts": {},
+        "verification_evidence": [],
+        "blockers": [],
+        "limitations": []
+      },
+      {
+        "id": "approval_workflow",
+        "implementation_status": "partial",
+        "workflow_integration_status": "blocked",
+        "reachability": "blocked",
+        "facts": {
+          "authenticated_human_approval": "not_implemented",
+          "audit_confirmed_grant_issuance": "not_implemented",
+          "durable_approval_state": "not_implemented",
+          "distributed_coordination": "not_implemented"
+        },
+        "verification_evidence": [],
+        "blockers": [
+          "authenticated_human_approval_not_implemented",
+          "audit_confirmed_grant_issuance_not_implemented",
+          "durable_approval_state_not_implemented",
+          "distributed_coordination_not_implemented"
+        ],
+        "limitations": [
+          "The in-memory approval store has no authenticated human approval or audit-confirmed production grant issuer."
+        ]
+      }
+    ],
+    "production_gates": {
+      "policy_authorization": "caller_allowlist_only",
+      "idempotency_state": "process_local",
+      "authenticated_human_approval": "not_implemented",
+      "audit_confirmed_grant_issuance": "not_implemented",
+      "durable_approval_state": "not_implemented",
+      "distributed_coordination": "not_implemented",
+      "live_s3_execution": "disabled"
+    },
+    "production_readiness": {
+      "status": "not_ready",
+      "blockers": [
+        "requirement:iam_least_privilege",
+        "requirement:durable_distributed_idempotency",
+        "requirement:lease_renewal",
+        "requirement:tamper_resistant_audit_storage",
+        "requirement:human_approval_workflow",
+        "requirement:automated_escalation",
+        "requirement:live_aws_integration",
+        "requirement:terraform_deployment",
+        "gate:policy_authorization",
+        "gate:idempotency_state",
+        "gate:authenticated_human_approval",
+        "gate:audit_confirmed_grant_issuance",
+        "gate:durable_approval_state",
+        "gate:distributed_coordination",
+        "gate:live_s3_execution",
+        "capability:s3_remediation:approval_grant_not_passed_to_remediation",
+        "capability:verification_engine:remediation_grant_block_prevents_post_remediation_verification",
+        "capability:approval_workflow:authenticated_human_approval_not_implemented",
+        "capability:approval_workflow:audit_confirmed_grant_issuance_not_implemented",
+        "capability:approval_workflow:durable_approval_state_not_implemented",
+        "capability:approval_workflow:distributed_coordination_not_implemented"
+      ]
+    }
+  },
   "documentation": {
     "human_review_required": [
       "docs/security-design.md",

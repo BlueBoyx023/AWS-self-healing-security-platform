@@ -2,6 +2,11 @@
 from datetime import datetime, timezone
 from pathlib import Path
 
+if __package__:
+    from .json_utils import DuplicateJSONKeyError, load_json_file
+else:
+    from json_utils import DuplicateJSONKeyError, load_json_file
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 STATUS_FILE = PROJECT_ROOT / "documentation" / "project_status.json"
@@ -16,8 +21,7 @@ EXCLUDED_DIRECTORIES = {
 
 
 def load_project_status():
-    with STATUS_FILE.open("r", encoding="utf-8-sig") as file:
-        return json.load(file)
+    return load_json_file(STATUS_FILE)
 
 
 def discover_markdown_files():
