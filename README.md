@@ -122,7 +122,7 @@ The following components or modules have been implemented and developed with loc
 - Duplicate event protection.
 - Lease-based event ownership.
 - Dry-run execution enabled by default.
-- Post-remediation verification.
+- Verification engine implemented; the current grant-blocked orchestrated remediation path cannot reach post-remediation verification. Component implementation does not imply workflow integration.
 - Structured audit logging.
 - Centralized error handling.
 
@@ -150,10 +150,10 @@ The platform uses Python unit tests and mocked AWS responses during local develo
 
 | Metric | Result |
 |---|---:|
-| Full suite passed | 623 |
+| Full suite passed | 668 |
 | Full suite skipped | 4 |
 | Full suite subtests passed | 63 |
-| Full suite duration | 40.19 seconds |
+| Full suite duration | 39.65 seconds |
 | Focused IAM/remediation tests passed (`test_approval_workflow.py`, `test_idempotency.py`, `test_remediation_engine.py`) | 74 |
 | Focused IAM/remediation subtests passed | 58 |
 | Focused IAM/remediation duration | 0.69 seconds |
@@ -164,7 +164,7 @@ The platform uses Python unit tests and mocked AWS responses during local develo
 
 Commands: `python -m pytest -q` and `python -m pytest tests/test_approval_workflow.py tests/test_idempotency.py tests/test_remediation_engine.py -q`
 
-[`documentation/test_results.json`](documentation/test_results.json) contains an earlier recorded run and does not contain these December 13 results.
+[`documentation/test_results.json`](documentation/test_results.json) records the December 13 full-suite run shown above.
 
 ### 6.2 Historical Test Execution Evidence
 
@@ -210,10 +210,11 @@ See the [Screenshots & Evidence](screenshots/README.md) directory for additional
 - [x] Initial test execution evidence
 - [x] Documentation automation tools and validation tests
 - [x] DevDoc AI outbound security hardening
+- [x] DevDoc prompt-injection testing for untrusted project-file content (`tests/devdoc/test_prompt_injection_integration.py`)
+- [x] ContextBuilder symlink handling; repository documentation records Linux CI verification details in GitHub Actions run [48096213191](https://github.com/BlueBoyx023/AWS-self-healing-security-platform/actions/runs/48096213191), not independently confirmed during this review
 
 ### In Progress / Planned
 
-- [ ] DevDoc prompt-injection testing for untrusted project-file content
 - [ ] Additional AWS adversarial security testing
 - [ ] Enhanced S3 resource identifier validation
 - [ ] AWS region validation
