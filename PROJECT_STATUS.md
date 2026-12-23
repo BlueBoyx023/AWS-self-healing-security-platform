@@ -1,12 +1,12 @@
 
 # AWS Self-Healing Security Platform - Project Status
 
-**Status date:** 22 November 2026
+**Status date:** 23 December 2026
 **Repository:** https://github.com/BlueBoyx023/AWS-self-healing-security-platform
-**Branch:** `main`
+**Branch:** `feature/devdoc-repeated-execution-state-isolation`
 **Project focus:** AWS Security Engineering, Automated Remediation and Autonomous Cloud Defense
 
-**Latest verified commit:** `c512899` — DevDoc AI outbound security hardening.
+**Latest verified commit:** `519edce` — Update security verification and test evidence.
 
 ---
 
@@ -23,16 +23,16 @@ The initial security use case focuses on unintended public access to an isolated
 The following components have been implemented in the local development environment:
 
 - Event validation
-- Remediation policy engine
-- S3 remediation engine
-- Verification engine
-- Centralized orchestrator
-- Structured audit logger
+- Remediation policy engine (caller-supplied bucket allowlist only; not a trusted IAM boundary)
+- S3 remediation engine (`DRY_RUN`-only; fails closed without an audit-confirmed grant; `LIVE` S3 execution disabled)
+- Verification engine (implemented as a module; unreachable on the current grant-blocked orchestrator path)
+- Centralized orchestrator (does not yet provide a valid approval grant to remediation)
+- Structured audit logger (local JSON Lines file only; not WORM storage)
 - Security metrics module
 - Centralized error handler
-- Idempotency management
-- Lease-based event processing
-- Stale-event recovery
+- Idempotency management (in-memory and process-local; not durable DynamoDB)
+- Lease-based event processing (process-local)
+- Stale-event recovery (process-local)
 - DevDoc Git-based context building and reviewable documentation drafts
 - Documentation inventory, project-status validation, and test-result reporting tools
 
@@ -51,39 +51,39 @@ The following components have been implemented in the local development environm
 - Fail-closed remediation authorization
 - Duplicate event protection
 - Lease-based processing ownership
-- Dry-run execution
-- Post-remediation verification
-- Structured audit logging
+- Dry-run enforcement (`DRY_RUN` only; `LIVE` S3 execution is disabled)
+- Post-remediation verification module (unreachable on current grant-blocked orchestrator path)
+- Structured local audit logging (non-immutable local file)
 - Centralized error handling
 
-DevDoc outbound AI security hardening is implemented and covered by synthetic adversarial tests. Prompt-injection testing of untrusted project files remains a next task. AWS IAM policy implementation, live deployment, and AWS integration remain pending.
+DevDoc outbound AI security hardening, generated-output validation, project-file prompt-injection integration tests, and ContextBuilder symlink handling are implemented. DynamoDB durable state, WORM audit storage, Terraform deployment, least-privilege IAM policies, authenticated human approval, and live AWS integration are **not implemented**.
 
-## 4. Latest Verified Test Checkpoint
+## 4. Latest Recorded Local Test Checkpoint (13 December 2026)
 
 **Test framework:** pytest
-**Environment:** Repository Python virtual environment (Windows)
-**Execution mode:** Local testing with mocked AWS interactions
+**Environment:** Local Python on Windows
+**Execution mode:** Recorded historical local testing with mocked AWS interactions (not a fresh run)
 
 | Metric | Result |
 |---|---:|
-| Tests passed | 282 |
-| Subtests passed | 9 |
+| Tests passed | 668 |
+| Skipped tests | 4 |
+| Subtests passed | 63 |
 | Test failures | 0 |
-| Skipped tests | 0 |
 
-Latest verified full-suite command:
+Recorded full-suite command:
 
 ```powershell
-python -m pytest -v --tb=short
+python -m pytest -q
 ```
 
-Latest recorded result:
+Recorded result (`documentation/test_results.json`):
 
 ```text
-282 passed, 9 subtests passed
+668 passed, 4 skipped, 3 warnings, 63 subtests passed in 39.65s
 ```
 
-The earlier `screenshots/test-results-91-passed.png` is historical evidence from 19 November, not the latest run. The machine-readable current report is `documentation/test_results.json`.
+The earlier `screenshots/test-results-91-passed.png` (19 November) and the 22 November 282-test run are historical evidence, not the latest checkpoint. The machine-readable current report is `documentation/test_results.json`.
 
 These results demonstrate local automated testing. They do not establish successful execution against live AWS resources.
 
@@ -143,10 +143,10 @@ No live AWS deployment or production remediation is claimed by this checkpoint.
 
 ## 9. Remaining Engineering Priorities
 
-1. Add DevDoc tests for prompt injection in project-file content; review document-type handling.
-2. Review and validate least-privilege AWS IAM policies and deployment controls.
-3. Continue AWS event, resource identifier, region, orchestrator, idempotency, and lease-recovery validation.
-4. Plan isolated AWS integration and controlled end-to-end remediation testing only after IAM and deployment controls are reviewed.
+1. Complete audit-confirmed approval finalization and durable DynamoDB persistence per `docs/architecture/IAM-03B-v1.7.1.md` (keeping `DRY_RUN` only).
+2. Design and validate least-privilege AWS IAM policies and Terraform deployment controls (`policies/`, `terraform/`).
+3. Implement WORM audit storage, authenticated human approval integration, and an externally enforceable S3 stale-worker boundary before any `LIVE` review.
+4. Plan isolated AWS integration testing only after IAM and deployment controls are reviewed.
 
 ---
 

@@ -4,7 +4,7 @@
 **Event-Driven Cloud Security Detection, Automated Remediation & Verification**
 
 [![Python](https://img.shields.io/badge/Python-3.14-blue)](https://www.python.org/)
-![Testing](https://img.shields.io/badge/Tests-623%20Passed%20Local-success)
+![Testing](https://img.shields.io/badge/Tests-668%20Passed%20Local-success)
 [![Status](https://img.shields.io/badge/Status-Under%20Development-orange)](#project-status)
 [![AWS](https://img.shields.io/badge/Cloud-AWS-orange)](https://aws.amazon.com/)
 
@@ -142,11 +142,11 @@ Additional adversarial testing and resource validation are ongoing.
 
 The platform uses Python unit tests and mocked AWS responses during local development.
 
-### 6.1 Latest Verified Test Results
+### 6.1 Latest Recorded Local Test Results (Historical — 13 December 2026)
 
 **Verification date:** December 13, 2026
 
-**Verification type:** Local test run against the current working tree; these are not GitHub Actions results.
+**Verification type:** Historical local test run recorded on December 13, 2026 (not a fresh run and not GitHub Actions CI results).
 
 | Metric | Result |
 |---|---:|
