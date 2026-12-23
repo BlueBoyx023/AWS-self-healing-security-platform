@@ -1378,7 +1378,7 @@ Dependencies include approved threat model and data classification, account/netw
 
 This remains a documentation-only architecture proposal. It does not authorize implementation, select or deploy AWS services, approve IAM policies, or assert production readiness. The repository implementation remains a synchronous local prototype with process-local state, local audit logging, mocked AWS-facing tests, no authenticated human approval, no audit-confirmed production grant issuer, no durable/distributed approval state, and no orchestrator grant handoff. The current orchestrated remediation path fails closed and cannot reach post-remediation verification without a valid grant. LIVE S3 remains disabled; DRY_RUN remains non-mutating.
 
-Source documents: [IAM-03B v1.7](IAM-03B-v1.7.md), [IAM-03B v1.4](IAM-03B-v1.4.md) and [IAM-03B deployment security decisions](IAM-03B-deployment-security-decisions.md). v1.7.1 is a separate documentation correction copy and does not alter v1.7. The deployment decisions and recommendations remain proposed choices in Section 17; they are not approved deployment decisions.
+Source documents (unpublished historical/internal baselines): `IAM-03B-v1.7.md`, `IAM-03B-v1.4.md`, and `IAM-03B-deployment-security-decisions.md`. v1.7.1 is a separate documentation correction copy and does not alter v1.7. The deployment decisions and recommendations remain proposed choices in Section 17; they are not approved deployment decisions.
 
 
 
