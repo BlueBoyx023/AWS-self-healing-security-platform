@@ -1,30 +1,30 @@
 {
   "schema_version": "1.0",
   "status": "passed",
-  "started_at_utc": "2026-11-25T04:40:38.774635+00:00",
-  "completed_at_utc": "2026-11-25T04:41:11.778807+00:00",
+  "started_at_utc": "2026-12-13T08:56:54.911998+00:00",
+  "completed_at_utc": "2026-12-13T08:57:36.303580+00:00",
   "python_version": "3.14.7",
   "pytest_version": "9.2.0",
   "command": "python -m pytest -q --junitxml=<temporary report>",
   "exit_code": 0,
   "test_counts": {
-    "passed": 322,
+    "passed": 668,
     "failed": 0,
     "errors": 0,
-    "skipped": 0,
+    "skipped": 4,
     "xfailed": 0,
     "xpassed": 0,
-    "summary": "322 passed, 9 subtests passed in 32.13s"
+    "summary": "668 passed, 4 skipped, 3 warnings, 63 subtests passed in 39.65s"
   },
   "subtest_counts": {
-    "passed": 9,
+    "passed": 63,
     "failed": 0
   },
   "junit_counts": {
-    "total": 331,
+    "total": 735,
     "failures": 0,
     "errors": 0,
-    "skipped": 0,
-    "duration_seconds": 30.128
+    "skipped": 4,
+    "duration_seconds": 39.573
   }
 }

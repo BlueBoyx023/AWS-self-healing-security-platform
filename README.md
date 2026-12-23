@@ -4,7 +4,7 @@
 **Event-Driven Cloud Security Detection, Automated Remediation & Verification**
 
 [![Python](https://img.shields.io/badge/Python-3.14-blue)](https://www.python.org/)
-[![Testing](https://img.shields.io/badge/Tests-282%20Passed-success)](documentation/test_results.json)
+![Testing](https://img.shields.io/badge/Tests-668%20Passed%20Local-success)
 [![Status](https://img.shields.io/badge/Status-Under%20Development-orange)](#project-status)
 [![AWS](https://img.shields.io/badge/Cloud-AWS-orange)](https://aws.amazon.com/)
 
@@ -39,7 +39,7 @@ The repository also includes DevDoc, a local documentation assistant that review
 
 ### 3.1 Current Implementation Architecture
 
-The current implementation is developed and tested locally using Python and mocked AWS interactions.
+The current implementation is developed and tested locally using Python and mocked AWS interactions. Individual modules exist, but the IAM-03A approval lifecycle is not integrated into a complete remediation path.
 
 **Core processing workflow:**
 
@@ -47,9 +47,10 @@ The current implementation is developed and tested locally using Python and mock
 2. Validate the event structure and identifiers.
 3. Check event idempotency and processing ownership.
 4. Evaluate remediation authorization policies.
-5. Execute the approved remediation workflow.
-6. Verify the remediation result.
-7. Record structured audit information and operational metrics.
+5. The orchestrator calls remediation without a valid approval grant. The remediation engine therefore fails closed before any S3 operation, including in DRY_RUN mode.
+6. The grant-blocked path does not reach post-remediation S3 verification. The orchestrator records the failure through its error and audit path and attempts to emit an optional CloudWatch failure metric when a client is configured.
+
+The current grant lifecycle can reserve approval and rejection decision intents, but it has no audit-confirmed finalization step and cannot issue an audit-confirmed grant. The orchestrator does not yet provide a valid grant to remediation.
 
 ### 3.2 Target AWS Architecture
 
@@ -95,15 +96,15 @@ See [Architecture Documentation](architecture/architecture.md) for implementatio
 
 ## 4. Implemented Components
 
-The following components have been implemented and developed with local automated testing:
+The following components or modules have been implemented and developed with local automated testing. Their presence does not mean that the approval and remediation workflow is fully integrated or deployed:
 
 | Component | Implementation |
 |---|---|
 | Event Validator | Validates incoming AWS Config events |
-| Policy Engine | Enforces resource allowlists and remediation authorization |
-| S3 Remediation Engine | Implements controlled S3 remediation logic |
-| Verification Engine | Checks remediation outcomes |
-| Centralized Orchestrator | Coordinates the remediation workflow |
+| Policy Engine | Checks the resource type and caller-supplied bucket allowlist; this is not the trusted IAM-03A authorization boundary. |
+| S3 Remediation Engine | Requires a valid approval grant; DRY_RUN is the only supported mode and LIVE S3 execution is disabled |
+| Verification Engine | Checks remediation outcomes when invoked; the current grant-blocked orchestrator path does not reach verification |
+| Centralized Orchestrator | Coordinates existing components but does not yet provide remediation with a valid approval grant |
 | Idempotency Manager | Prevents duplicate event processing |
 | Lease-Based Processing | Manages event ownership and stale-event recovery |
 | Audit Logger | Generates structured audit records |
@@ -121,30 +122,49 @@ The following components have been implemented and developed with local automate
 - Duplicate event protection.
 - Lease-based event ownership.
 - Dry-run execution enabled by default.
-- Post-remediation verification.
+- Verification engine implemented; the current grant-blocked orchestrated remediation path cannot reach post-remediation verification. Component implementation does not imply workflow integration.
 - Structured audit logging.
 - Centralized error handling.
 
 Additional adversarial testing and resource validation are ongoing.
 
+### IAM-03A implementation limitations
+
+- Idempotency and reservation state are in memory and process-local; there is no durable or distributed coordination.
+- Audit-confirmed approval finalization and grant issuance are not implemented. The current lifecycle cannot issue an executable approval grant.
+- There is no authenticated human approval integration. An identity string alone does not authenticate an approver.
+- The production authorization-provider composition and wiring remain unresolved. The default store has no provider and proposal creation fails closed without one.
+- LIVE S3 execution is disabled. DRY_RUN is the only supported execution mode, but remediation still fails closed unless a valid grant is supplied; the current lifecycle cannot supply one.
+- The custom original-event canonicalizer has selected RFC 8785 test-vector coverage; full RFC 8785 compliance has not been established.
+- End-to-end autonomous remediation and production readiness are not claimed.
+
 ## 6. Testing & Validation
 
 The platform uses Python unit tests and mocked AWS responses during local development.
 
-### 6.1 Latest Verified Test Results
+### 6.1 Latest Recorded Local Test Results (Historical — 13 December 2026)
+
+**Verification date:** December 13, 2026
+
+**Verification type:** Historical local test run recorded on December 13, 2026 (not a fresh run and not GitHub Actions CI results).
 
 | Metric | Result |
 |---|---:|
-| Tests passed | 282 |
-| Subtests passed | 9 |
-| Test failures | 0 |
+| Full suite passed | 668 |
+| Full suite skipped | 4 |
+| Full suite subtests passed | 63 |
+| Full suite duration | 39.65 seconds |
+| Focused IAM/remediation tests passed (`test_approval_workflow.py`, `test_idempotency.py`, `test_remediation_engine.py`) | 74 |
+| Focused IAM/remediation subtests passed | 58 |
+| Focused IAM/remediation duration | 0.69 seconds |
+| Expected deprecation warnings (full and focused runs) | 3 each |
+| Test failures (full and focused runs) | 0 each |
 | Test framework | pytest |
-| Execution environment | Repository Python virtual environment |
-| Skipped tests | 0 |
+| Execution environment | Local Python on Windows |
 
-Command: `python -m pytest -v --tb=short`
+Commands: `python -m pytest -q` and `python -m pytest tests/test_approval_workflow.py tests/test_idempotency.py tests/test_remediation_engine.py -q`
 
-Detailed machine-readable results: [`documentation/test_results.json`](documentation/test_results.json).
+[`documentation/test_results.json`](documentation/test_results.json) records the December 13 full-suite run shown above.
 
 ### 6.2 Historical Test Execution Evidence
 
@@ -176,7 +196,7 @@ See the [Screenshots & Evidence](screenshots/README.md) directory for additional
 - [x] Core repository and project structure
 - [x] Event validation
 - [x] Remediation policy engine
-- [x] S3 remediation logic
+- [x] S3 remediation module and fail-closed controls (successful end-to-end remediation and LIVE execution are not implemented)
 - [x] Verification engine
 - [x] Centralized orchestration
 - [x] Structured audit logging
@@ -190,10 +210,11 @@ See the [Screenshots & Evidence](screenshots/README.md) directory for additional
 - [x] Initial test execution evidence
 - [x] Documentation automation tools and validation tests
 - [x] DevDoc AI outbound security hardening
+- [x] DevDoc prompt-injection testing for untrusted project-file content (`tests/devdoc/test_prompt_injection_integration.py`)
+- [x] ContextBuilder symlink handling; repository documentation records Linux CI verification details in GitHub Actions run [48096213191](https://github.com/BlueBoyx023/AWS-self-healing-security-platform/actions/runs/48096213191), not independently confirmed during this review
 
 ### In Progress / Planned
 
-- [ ] DevDoc prompt-injection testing for untrusted project-file content
 - [ ] Additional AWS adversarial security testing
 - [ ] Enhanced S3 resource identifier validation
 - [ ] AWS region validation

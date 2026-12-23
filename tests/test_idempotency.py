@@ -4,6 +4,7 @@ import sys
 import unittest
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -13,10 +14,65 @@ sys.path.insert(0, str(REMEDIATION_PATH))
 from idempotency import IdempotencyStore, EventStatus
 
 
+class _AdversarialOwnerToken(str):
+    def __new__(cls, value):
+        instance = super().__new__(cls, value)
+        instance.eq_calls = 0
+        instance.ne_calls = 0
+        instance.strip_calls = 0
+        return instance
+
+    def __eq__(self, other):
+        self.eq_calls += 1
+        return True
+
+    def __ne__(self, other):
+        self.ne_calls += 1
+        return False
+
+    def strip(self):
+        self.strip_calls += 1
+        return super().strip()
+
+
+class _TestClock:
+    value = 100.0
+
+    def __call__(self):
+        return self.value
+
+
+class _ClockedStore(IdempotencyStore):
+    """Test adapter for older cases; production APIs have no per-call time override."""
+
+    def __init__(self):
+        self.test_clock = _TestClock()
+        super().__init__(clock=self.test_clock)
+
+    def _at(self, now):
+        self.test_clock.value = now
+
+    def claim_event_with_lease(self, event_id, lease_seconds=60, *, now=None):
+        if now is not None: self._at(now)
+        return super().claim_event_with_lease(event_id, lease_seconds)
+
+    def recover_stale_event(self, event_id, lease_seconds=60, *, now=None):
+        if now is not None: self._at(now)
+        return super().recover_stale_event(event_id, lease_seconds)
+
+    def complete_event_owned(self, event_id, owner_token, *, now=None):
+        if now is not None: self._at(now)
+        return super().complete_event_owned(event_id, owner_token)
+
+    def fail_event_owned(self, event_id, owner_token, *, now=None):
+        if now is not None: self._at(now)
+        return super().fail_event_owned(event_id, owner_token)
+
+
 class TestIdempotency(unittest.TestCase):
 
     def setUp(self):
-        self.store = IdempotencyStore()
+        self.store = _ClockedStore()
 
     # --------------------------------------------------
     # BASIC IDEMPOTENCY TESTS
@@ -200,7 +256,7 @@ class TestIdempotency(unittest.TestCase):
         new_token = self.store.recover_stale_event(
             event_id,
             lease_seconds=10,
-            now=110,
+            now=111,
         )
 
         self.assertIsNotNone(new_token)
@@ -210,6 +266,18 @@ class TestIdempotency(unittest.TestCase):
             self.store.get_status(event_id),
             EventStatus.IN_PROGRESS,
         )
+
+    def test_lease_at_exact_expiry_is_not_live_or_takeover_eligible(self):
+        event_id = "lease-boundary-001"
+        owner = self.store.claim_event_with_lease(
+            event_id, lease_seconds=10, now=100
+        )
+        self.assertIsNotNone(owner)
+        self.assertIsNone(self.store.recover_stale_event(event_id, now=110))
+        self.assertIsNone(self.store.recover_stale_event(event_id, now=109))
+        recovered = self.store.recover_stale_event(event_id, now=111)
+        self.assertIsNotNone(recovered)
+        self.assertNotEqual(owner, recovered)
 
     # --------------------------------------------------
     # OWNERSHIP VALIDATION TESTS
@@ -227,7 +295,7 @@ class TestIdempotency(unittest.TestCase):
         new_token = self.store.recover_stale_event(
             event_id,
             lease_seconds=10,
-            now=110,
+            now=111,
         )
 
         self.assertIsNotNone(old_token)
@@ -273,6 +341,74 @@ class TestIdempotency(unittest.TestCase):
             EventStatus.IN_PROGRESS,
         )
 
+    def test_complete_event_owned_rejects_adversarial_owner_tokens(self):
+        event_id = "owner-subclass-completion-001"
+        owner_token = self.store.claim_event_with_lease(event_id, now=100)
+        forged_token = _AdversarialOwnerToken("forged-owner")
+
+        with self.assertRaises(PermissionError):
+            self.store.complete_event_owned(event_id, forged_token)
+
+        self.assertEqual(
+            (forged_token.eq_calls, forged_token.ne_calls, forged_token.strip_calls),
+            (0, 0, 0),
+        )
+        self.assertEqual(self.store.get_status(event_id), EventStatus.IN_PROGRESS)
+
+        stored_token = _AdversarialOwnerToken(owner_token)
+        with self.store._lock:
+            record = self.store._events[event_id]
+            self.store._events[event_id] = replace(record, owner_token=stored_token)
+
+        with self.assertRaises(PermissionError):
+            self.store.complete_event_owned(event_id, owner_token)
+
+        self.assertEqual(
+            (stored_token.eq_calls, stored_token.ne_calls, stored_token.strip_calls),
+            (0, 0, 0),
+        )
+        self.assertEqual(self.store.get_status(event_id), EventStatus.IN_PROGRESS)
+
+        with self.store._lock:
+            record = self.store._events[event_id]
+            self.store._events[event_id] = replace(record, owner_token=owner_token)
+        self.store.complete_event_owned(event_id, owner_token)
+        self.assertEqual(self.store.get_status(event_id), EventStatus.COMPLETED)
+
+    def test_fail_event_owned_rejects_adversarial_owner_tokens(self):
+        event_id = "owner-subclass-failure-001"
+        owner_token = self.store.claim_event_with_lease(event_id, now=100)
+        forged_token = _AdversarialOwnerToken("forged-owner")
+
+        with self.assertRaises(PermissionError):
+            self.store.fail_event_owned(event_id, forged_token)
+
+        self.assertEqual(
+            (forged_token.eq_calls, forged_token.ne_calls, forged_token.strip_calls),
+            (0, 0, 0),
+        )
+        self.assertEqual(self.store.get_status(event_id), EventStatus.IN_PROGRESS)
+
+        stored_token = _AdversarialOwnerToken(owner_token)
+        with self.store._lock:
+            record = self.store._events[event_id]
+            self.store._events[event_id] = replace(record, owner_token=stored_token)
+
+        with self.assertRaises(PermissionError):
+            self.store.fail_event_owned(event_id, owner_token)
+
+        self.assertEqual(
+            (stored_token.eq_calls, stored_token.ne_calls, stored_token.strip_calls),
+            (0, 0, 0),
+        )
+        self.assertEqual(self.store.get_status(event_id), EventStatus.IN_PROGRESS)
+
+        with self.store._lock:
+            record = self.store._events[event_id]
+            self.store._events[event_id] = replace(record, owner_token=owner_token)
+        self.store.fail_event_owned(event_id, owner_token)
+        self.assertEqual(self.store.get_status(event_id), EventStatus.FAILED)
+
     def test_expired_owner_cannot_fail_event(self):
         event_id = "expired-owner-001"
 
@@ -310,7 +446,7 @@ class TestIdempotency(unittest.TestCase):
         new_token = self.store.recover_stale_event(
             event_id,
             lease_seconds=10,
-            now=110,
+            now=111,
         )
 
         self.assertIsNotNone(new_token)
@@ -482,7 +618,7 @@ class TestIdempotency(unittest.TestCase):
                     lambda _: self.store.recover_stale_event(
                         event_id,
                         lease_seconds=10,
-                        now=110,
+                        now=111,
                     ),
                     range(10),
                 )

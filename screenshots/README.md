@@ -19,7 +19,7 @@ This directory stores screenshots and visual evidence demonstrating the implemen
 - Environment: Local Python virtual environment
 - Test framework: pytest
 
-This screenshot is retained as historical evidence and is not the latest test checkpoint. The latest verified result is 282 tests and 9 subtests passed, with 0 skipped, on 22 November 2026. See `documentation/test_results.json` for the current machine-readable report.
+This screenshot is retained as historical evidence from 19 November 2026 and does not represent the latest test execution. An earlier 22 November 2026 local run (282 tests and 9 subtests passed, 0 skipped) is also historical. See `documentation/test_results.json` for the latest recorded local test result (13 December 2026: 668 passed, 4 skipped, 63 subtests passed).
 
 **Evidence type:** Local automated testing. This is not evidence of live AWS execution.
 
