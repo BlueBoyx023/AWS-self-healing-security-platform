@@ -41,17 +41,22 @@
 |---|---|---|---|
 | **Event** | `EVENT#<scoped_event_key>` | `STATE` | `status`, `state_version`, `original_event_digest`, `current_attempt_id`, `proposal_sequence`, `owner_token_hash`, `lease_epoch`, `claimed_at`, `lease_expires_at`, `clock_epsilon`, `proposal_id` |
 | **EventIdempotency** | `EVENT_IDEM#<scoped_event_key>` | `INTAKE` | `original_event_digest`, `canonicalization_version`, `initial_request_id`, `attempt_id`, `current_attempt_id`, `proposal_sequence`, `intake_status`, `state_version` |
-| **Proposal** | `PROPOSAL#<proposal_id>` | `STATE` | `event_id`, `bucket_name`, `bucket_arn`, `account`, `region`, `action`, `context_canonical_json`, `context_digest`, `original_event_digest`, `approval_deadline`, `bucket_lock_generation`, `status`, `state_version`, `decision_intent_id`, `expiry_intent_id`, `pending_decision` |
-| **Reservation** | `RESERVATION#<canonical_bucket_key>` | `LOCK` | `proposal_id`, `generation`, `owner_token_hash`, `context_digest`, `deadline`, `status` (`HELD`, `EXPIRY_AUDIT_PENDING`, `APPROVED_HOLD`, `EXECUTING`, `REVOCATION_AUDIT_PENDING`, `REVOKED_HOLD`, `RELEASE_AUDIT_PENDING`, `RELEASED`), `state_version` |
-| **Decision** | `DECISION#<decision_id>` | `STATE` | `proposal_id`, `event_id`, `decision` (`APPROVE`/`REJECT`), `bucket_name`, `generation`, `deadline`, `request_idempotency_key`, `status`, `state_version` |
-| **ExpiryIntent** | `EXPIRY#<expiry_id>` | `STATE` | `proposal_id`, `event_id`, `bucket_name`, `generation`, `deadline`, `request_idempotency_key`, `status`, `state_version` |
+| **Proposal** | `PROPOSAL#<proposal_id>` | `STATE` | `event_id` (`S`), `workflow_execution_arn` (`S`) *(proposed Option D)*, `execution_id` (`S`, UUIDv4) *(proposed Option D)*, `bucket_name` (`S`), `bucket_arn` (`S`), `account` (`S`), `region` (`S`), `action` (`S`), `context_canonical_json` (`S`), `context_digest` (`S`), `original_event_digest` (`S`), `decision_deadline` (`N`, mapped to in-memory `approval_deadline`), `bucket_lock_generation` (`N`), `status` (`S`), `state_version` (`N`), `decision_intent_id` (`S`), `expiry_intent_id` (`S`), `pending_decision` (`S`), `finalization_id` (`S`), `rejection_receipt_id` (`S`), `rejection_receipt_digest` (`S`), `expiry_receipt_id` (`S`), `expiry_receipt_digest` (`S`) *(proposed; not in source code)* |
+| **Reservation** | `RESERVATION#<canonical_bucket_key>` | `LOCK` | `proposal_id`, `generation`, `owner_token_hash`, `context_digest`, `deadline`, `status` (`HELD`, `EXPIRY_AUDIT_PENDING`, `APPROVED_HOLD`, `EXECUTING`, `REVOCATION_AUDIT_PENDING`, `REVOKED_HOLD`, `RELEASE_AUDIT_PENDING`, `QUARANTINE_RELEASE_AUDIT_PENDING` *(proposed B7)*, `RELEASED`), `state_version`, `quarantine_release_id` (`S`), `quarantine_release_audit_id` (`S`), `quarantine_release_payload_digest` (`S`), `quarantine_release_receipt_digest` (`S`), `quarantine_release_finalization_id` (`S`) *(B7 fields proposed; not in source code)* |
+| **Decision** | `DECISION#<decision_id>` | `STATE` | `decision_id` (`S`), `proposal_id` (`S`), `event_id` (`S`), `decision` (`S`: `APPROVE`/`REJECT`), `authenticated_subject_ref` (`S`), `bucket_name` (`S`), `generation` (`N`), `deadline` (`N`), `context_digest` (`S`), `request_idempotency_key` (`S`), `status` (`S`), `state_version` (`N`), `finalization_id` (`S`), `rejection_receipt_id` (`S`), `rejection_receipt_digest` (`S`), `expiry_intent_id` (`S`), `expiry_receipt_id` (`S`), `expiry_receipt_digest` (`S`) *(expiry fields proposed; not in source code)* |
+| **ExpiryIntent** | `EXPIRY#<expiry_id>` | `STATE` | `proposal_id`, `decision_id` (`S`) *(proposed; not in source code)*, `event_id`, `bucket_name`, `generation`, `deadline`, `context_digest` (`S`), `request_idempotency_key`, `status`, `state_version`, `finalization_id` (`S`), `expiry_receipt_id` (`S`), `expiry_receipt_digest` (`S`) *(proposed; not in source code)* |
 | **AuditOutbox** | `AUDIT#<audit_id>` | `OUTBOX` | `audit_id`, `event_type`, `object_id`, `state_version`, `payload_digest`, `canonical_payload`, `delivery_state` (`PENDING`, `DELIVERED`) |
-| **Grant** *(Phase 2+)* | `GRANT#<grant_id>` | `STATE` | `proposal_id`, `decision_id`, `bucket_name`, `grant_token_hash`, `grant_expires_at`, `generation`, `owner_token_hash`, `status` (`ISSUANCE_AUDIT_PENDING`, `AVAILABLE`, `CONSUMED`, `REVOCATION_AUDIT_PENDING`, `REVOKED`, `GRANT_EXPIRY_AUDIT_PENDING`, `EXPIRED`), `grant_consumed`, `state_version` |
-| **AuditReceipt** *(Phase 2+)* | `AUDIT_RECEIPT#<audit_id>` | `VERIFIED` | `audit_id`, `event_type`, `object_id`, `proposal_id`, `generation`, `context_digest`, `payload_digest`, `sink_record_version`, `sink_acceptance_time`, `verifier_id`, `key_id`, `status` (`VERIFIED`), immutable (no TTL) |
+| **Grant** *(Phase 2+)* | `GRANT#<grant_id>` | `STATE` | `grant_id` (`S`), `proposal_id` (`S`), `decision_id` (`S`), `bucket_name` (`S`), `context_digest` (`S`), `grant_token_hash` (`S`), `grant_expires_at` (`N`), `generation` (`N`), `owner_token_hash` (`S`), `issuer_principal` (`S`), `issuer_version` (`S`), `grant_issued_key_id` (`S`), `grant_issued_key_version` (`S`), `policy_version` (`S`), `policy_digest` (`S`), `requested_ttl` (`N`), `max_ttl` (`N`), `effective_ttl` (`N`), `approval_receipt_id` (`S`), `approval_receipt_digest` (`S`), `grant_issued_receipt_id` (`S`), `grant_issued_receipt_digest` (`S`), `execution_id` (`S`), `workflow_execution_arn` (`S`), `status` (`ISSUANCE_AUDIT_PENDING`, `AVAILABLE`, `CONSUMED`, `REVOCATION_AUDIT_PENDING`, `REVOKED`, `GRANT_EXPIRY_AUDIT_PENDING`, `EXPIRED`), `grant_consumed` (`BOOL`), `state_version` (`N`) |
+| **PolicyVersion** *(Phase 2+)* | `POLICY_VERSION#<policy_version>` | `IMMUTABLE` | `policy_version` (`S`), `policy_digest` (`S`), `requested_ttl_min` (`N`), `requested_ttl_max` (`N`), `max_grant_lifetime` (`N`), `ttl_calculation_version` (`S`), `time_model_version` (`S`), `immutable` (`BOOL`: `true`) |
+| **AuditReceipt** *(Phase 2+)* | `AUDIT_RECEIPT#<audit_id>` | `VERIFIED` | `schema` (`S`: `iam03b-audit-receipt-v1`), `audit_id` (`S`), `event_type` (`S`), `object_id` (`S`), `decision_id` (`S`/null), `proposal_id` (`S`), `generation` (`N`), `context_digest` (`S`), `authenticated_subject_ref` (`S`/null), `payload_digest` (`S`), `manifest_digest` (`S`), `receipt_digest` (`S`), `signature_digest` (`S`), `signing_key_id` (`S`), `signing_key_version` (`S`), `signature_algorithm` (`S`), `verification_profile` (`S`: `SIGNED_MANIFEST_V1`), `verifier_id` (`S`), `verifier_version` (`S`), `verification_result` (`S`: `VERIFIED`), `sink_account` (`S`), `sink_region` (`S`), `sink_id` (`S`), `sink_object_key` (`S`), `sink_record_version` (`S`), `sink_acceptance_time` (`S`), `status` (`S`: `VERIFIED`), immutable (no TTL) |
 | **TrustControl** *(Phase 2+)* | `TRUST#ISSUER#<principal>#<ver>` / `TRUST#AUDIT_KEY#<key_id>#<ver>` | `CONTROL` | `status` (`ACTIVE`, `QUARANTINE_AUDIT_PENDING`, `QUARANTINED`), `state_version`, `quarantine_id` |
 | **RecoveryRequest** *(Phase 2+)* | `RECOVERY#<recovery_id>` | `STATE` | `recovery_id`, `old_proposal_id`, `new_proposal_id`, `old_generation`, `new_generation`, `old_reservation_version` (`RV`), `recovery_payload_digest`, `status` (`RECOVERY_AUDIT_PENDING`, `AUDIT_CONFIRMED`), `recovery_state_version` (`RCV`), `finalization_id`, `recovery_auth_receipt_id`, `takeover_receipt_id` |
 | **RevocationIntent** *(Phase 2+)* | `REVOCATION#<rev_id>` | `STATE` | `revocation_id`, `grant_id`, `proposal_id`, `decision_id`, `generation`, `context_digest`, `reason_code`, `status` (`PENDING`, `AUDIT_CONFIRMED`), `state_version` |
-| **Execution** *(Phase 2+)* | `EXECUTION#<execution_id>` | `STATE` | `execution_id`, `grant_id`, `proposal_id`, `generation`, `context_digest`, `action_digest`, `status` (`CLAIMED`, `DRY_RUN_COMPLETED`, `EXECUTION_VERIFIED`, `EXECUTION_FAILED`, `OUTCOME_UNKNOWN`, `RECONCILIATION_PENDING`), `state_version` |
+| **Execution** *(Phase 2+)* | `EXECUTION#<execution_id>` | `STATE` | `execution_id`, `workflow_execution_arn`, `grant_id`, `proposal_id`, `decision_id`, `generation`, `context_digest`, `action_digest`, `status` (`CLAIM_AUDIT_PENDING`, `READY`, `DRY_RUN_COMPLETED`, `EXECUTION_VERIFIED`, `EXECUTION_FAILED`, `OUTCOME_UNKNOWN`, `RECONCILIATION_PENDING`), `state_version` |
+| **EXEC_ID** *(proposed Option D)* | `EXEC_ID#<execution_id>` | `RESERVE` | `execution_id` (`S`, UUIDv4), `proposal_id` (`S`), `workflow_execution_arn` (`S`), `event_id` (`S`), `bucket_name` (`S`), `bucket_lock_generation` (`N`), `context_digest` (`S`), `status` (`S`: `RESERVED`), immutable (no TTL) *(not in source code)* |
+| **TXN_COMMIT** *(Phase 2+, proposed)* | `TXN_COMMIT#<execution_id>` | `T6` | `execution_id` (`S`), `workflow_execution_arn` (`S`), `grant_id` (`S`), `proposal_id` (`S`), `decision_id` (`S`), `generation` (`N`), `context_digest` (`S`), `claim_audit_id` (`S`), `client_request_token` (`S`), `txn_payload_digest` (`S`), `checked_issuer_trust_version` (`N`), `checked_audit_key_trust_version` (`N`), `committed_marker` (`BOOL`: `true`), immutable (no TTL) *(not in source code)* |
+| **QuarantineRelease** *(Phase 2+, proposed B7)* | `QUARANTINE_RELEASE#<qrid>` | `STATE` | **Immutable:** `quarantine_release_id` (`S`), `quarantine_id` (`S`), `old_release_id` (`S`), `old_release_audit_id` (`S`), `old_proposal_id` (`S`), `old_generation` (`N`), `old_reservation_version` (`N`), `quarantine_release_audit_id` (`S`), `quarantine_release_payload_digest` (`S`). **Mutable:** `status` (`S`: `PENDING`, `AUDIT_CONFIRMED`), `state_version` (`N`: `1` → `2`), `finalization_id` (`S`), `quarantine_release_receipt_digest` (`S`) *(not in source code)* |
+| **WITNESS_NONCE** *(Phase 2+, proposed B7)* | `WITNESS_NONCE#<request_nonce>` | `CONSUMED` | `request_nonce` (`S`), `witness_id` (`S`), `witness_key_version` (`S`), `variant_id` (`S`), `operation_id` (`S`), `txn_payload_digest` (`S`), `expires_at` (`N`), `consumed_at` (`N`), immutable (no TTL) *(not in source code)* |
 
 ### 1.3 Entity Relationships & Access Patterns
 - **1-to-1 Intake:** `EventIdempotency` and `Event` share `<scoped_event_key>` and bind the same `original_event_digest` and `current_attempt_id`.
@@ -91,10 +96,10 @@
   - Bucket reservations fence via monotonic `generation` + `state_version` on `RESERVATION#<canonical_bucket_key>/LOCK`.
 - **Renewal:** Not implemented in Phase 1 (consistent with [`IAM-03A-implementation-status.md`](IAM-03A-implementation-status.md)); if introduced later, renewal must require active ownership (`:now_upper < lease_expires_at`), matching `owner_token_hash`, and `state_version`, and must never extend an `approval_deadline` or `grant_expires_at`.
 - **Expiry & Clock-Skew Model ([IAM-03B v1.7.1 §17.1](IAM-03B-v1.7.1.md#L1224-L1239)):**
-  - Trusted runtime clock returns `estimate` and `epsilon` (`1.0s` candidate): `now_lower = estimate - epsilon`, `now_upper = estimate + epsilon`. Missing, non-finite, or unhealthy clock observations fail closed.
+  - Trusted runtime clock returns `estimate` and `epsilon` (**provisional target: `1` second** per [ADR-2A5-003](PHASE-2A.5-ARCHITECTURE-OWNER-DECISION-RECORD.md); **not** an established operational guarantee): `now_lower = estimate - epsilon`, `now_upper = estimate + epsilon`. Missing, non-finite, unestablished uncertainty bounds, or unhealthy clock observations fail closed.
   - **Active claim/decision:** requires `now_upper < deadline`.
   - **Approval expiry (`T1E`):** requires `now_lower >= deadline`.
-  - **Stale lease / expired reservation takeover (`T0` recovery / `T1`):** requires `now_lower > deadline`.
+  - **Stale lease recovery (`recover_stale_event`):** requires `now_lower > lease_expires_at`. (`T1` is **initial creation only** with `attribute_not_exists(PK)` on `RESERVATION`; expired `Reservation`s transition through `T1X`/`T1E` → `T12-P` → `T11-V1` → `T12-R-V1` → `T8N-V1`.)
   - **Uncertainty overlap (`now_lower < deadline <= now_upper`):** both claim/decision and expiry/takeover fail closed.
 - **Recovery & Stale-Worker Rejection:**
   - `recover_stale_event` updates `EVENT` only when `#st = :in_progress AND :now_lower > lease_expires_at AND attribute_not_exists(proposal_id) AND state_version = :exp_ver`, incrementing `lease_epoch` and `state_version` and installing a new `owner_token_hash`.
@@ -104,17 +109,37 @@
 
 ## 4. Transaction Contracts
 
-All transactions execute via DynamoDB `TransactWriteItems` with deterministic `ClientRequestToken` (first 32 hex chars of `H("iam03b-txn-v1", txn_type, operation_id, payload_digest, canonical_expected_version_map)`). **No two actions in a single transaction may target the same `(PK, SK)`.**
+All transactions execute via DynamoDB `TransactWriteItems` using **RFC 8785 (JCS)** canonicalization (noting that `IdempotencyStore._jcs_canonicalize` in `idempotency.py` must be replaced/verified against RFC 8785 conformance vectors before Phase 2 implementation), length-prefixed domain-separated hashing `H(domain, fields...)`, `txn_payload_digest = hex(SHA-256("iam03b-txn-payload-v1\0" || jcs_bytes(canonical_txn_spec)))`, and deterministic `ClientRequestToken` (first 32 hex chars of `H("iam03b-txn-v1", variant_id, operation_id, txn_payload_digest, canonical_expected_version_map)`). **No two actions in a single transaction may target the same `(PK, SK)`.**
+
+**`canonical_txn_spec` Definition (RFC 8785 JCS):** An ordered JSON array of every action in the `TransactWriteItems` call (in exact transaction order). Each element is a JSON object containing:
+- `"op"`: `"Put"`, `"Update"`, or `"ConditionCheck"`.
+- `"table"`: Logical/configured target table identifier (`<env>-self-healing-security-state`).
+- `"key"`: `{"PK": {"S": "<exact_pk>"}, "SK": {"S": "<exact_sk>"}}`.
+- `"condition_expression"`: Exact `ConditionExpression` string.
+- `"update_expression"`: Exact `UpdateExpression` string (present for `"Update"`, omitted otherwise).
+- `"item"`: Complete typed DynamoDB attribute map (present for `"Put"`, omitted otherwise).
+- `"expression_attribute_names"`: Complete `ExpressionAttributeNames` mapping (omitted if none).
+- `"expression_attribute_values"`: Complete typed `ExpressionAttributeValues` mapping (`{"S":...}`, `{"N":...}`, `{"BOOL":...}`, etc.; omitted if none).
+
+Pre-commit retries **must** preserve byte-identical `canonical_txn_spec`, `txn_payload_digest`, `canonical_expected_version_map`, and `ClientRequestToken`.
 
 | Txn | Phase | Actions | Distinct Physical `(PK, SK)` Targets | Key Invariants |
 |---|---|---:|---|---|
 | **T0** | Phase 1 | **3** | `EVENT_IDEM/INTAKE` (`Put`), `EVENT/STATE` (`Put`), `AUDIT/OUTBOX` (`Put`) | Atomic intake + full JCS-canonicalized event audit payload. |
-| **T1** | Phase 1 | **5** | `EVENT/STATE` (`Update`), `EVENT_IDEM/INTAKE` (`ConditionCheck`), `PROPOSAL/STATE` (`Put`), `RESERVATION/LOCK` (`Put` or `Update` takeover), `AUDIT/OUTBOX` (`Put`) | Takeover (`generation + 1`) is atomic inside `T1`; never a standalone `UpdateItem`. |
-| **T2** | Phase 1 | **5** | `PROPOSAL/STATE` (`Update`), `RESERVATION/LOCK` (`ConditionCheck`), `DECISION/STATE` (`Put`), `AUDIT/OUTBOX` (`Put`), `POLICY/ACTIVE` (`ConditionCheck`) | Does **not** update `Event`; requires `now_upper < approval_deadline`. |
+| **T1** | Phase 1 | **6** | `EVENT/STATE` (`Update`), `EVENT_IDEM/INTAKE` (`ConditionCheck`), `PROPOSAL/STATE` (`Put`), `RESERVATION/LOCK` (`Put`), `AUDIT/OUTBOX` (`Put`), `EXEC_ID#<execution_id>/RESERVE` (`Put`) | **Initial creation only** (`attribute_not_exists(PK)` on `Reservation`, `generation = 1`); Option D `workflow_execution_arn` + UUIDv4 `execution_id` + `"ProposalCreated"` outbox + permanent `EXEC_ID` reservation. |
+| **T2** | Phase 1 | **5** | `PROPOSAL/STATE` (`Update`), `RESERVATION/LOCK` (`ConditionCheck`), `DECISION/STATE` (`Put`), `AUDIT/OUTBOX` (`Put`), `POLICY/ACTIVE` (`ConditionCheck`) | Does **not** update `Event`; `Proposal` moves `PENDING_APPROVAL` → `APPROVAL_AUDIT_PENDING`; requires `now_upper < approval_deadline`. |
 | **T4** | Phase 1 | **4** | `PROPOSAL/STATE` (`Update`), `RESERVATION/LOCK` (`ConditionCheck`), `DECISION/STATE` (`Put`), `AUDIT/OUTBOX` (`Put`) | Rejection intent; does **not** update `Event` or release `Reservation`. |
-| **T1E** | Phase 1 | **5** | `PROPOSAL/STATE` (`Update`), `RESERVATION/LOCK` (`Update`), `GRANT/STATE` (`ConditionCheck` absent), `EXPIRY/STATE` (`Put`), `AUDIT/OUTBOX` (`Put`) | Transitions both `Proposal` and `Reservation` to `EXPIRY_AUDIT_PENDING`; requires `now_lower >= deadline`. |
-| **T3 / T3F** | Phase 2+ | **9 / 8** | `Proposal`, `Decision`, `Reservation`, `Grant`, `AuditReceipt`, `Policy`, `AuditOutbox`, `IssuerTrustControl`, `AuditKeyTrustControl` | Deferred to Phase 2; `Grant` issuance/activation fails closed in Phase 1. |
-| **T6** | Phase 2+ | **10** | `Grant`, `Proposal`, `Reservation`, `Execution`, 2×`AuditReceipt`, `Policy`, `AuditOutbox`, 2×`TrustControl` | Deferred to Phase 2; `consume_approval_grant()` fails closed in Phase 1. |
+| **T5** | Phase 2+ | **4** | `PROPOSAL/STATE` (`Update`), `DECISION/STATE` (`Update`), `AUDIT_RECEIPT#<decision_audit_id>/VERIFIED` (`ConditionCheck`), `TRUST#AUDIT_KEY#<skid>#<skv>/CONTROL` (`ConditionCheck`) | Finalizes `REJECTION_AUDIT_PENDING` → `REJECTED` using `T4`'s receipt and `ACTIVE` decision-key check (Policy B); no `T5` outbox; no `Reservation` access. |
+| **T8E** | Phase 2+ | **11 / 14** | `Reservation`, `Proposal` (old), `[Decision, Grant, Execution]`, `RecoveryAuthorized` `AuditReceipt`, `AuditKeyTrustControl`, `RecoveryRequest`, `Event`, `EventIdempotency`, `Proposal` (new), `EXEC_ID#<new_xid>/RESERVE`, `2×AuditOutbox` | Authorized early takeover (`generation + 1`); `PENDING_APPROVAL` = 11 actions (Alt 1 + `EXEC_ID`); `APPROVAL_AUDIT_PENDING` / `REJECTION_AUDIT_PENDING` = 14 actions (`+1` `AuditKeyTrustControl`, `+1` `EXEC_ID`). |
+| **T8N** | Phase 2+ | **10 / 13** | `Reservation`, `2×AuditReceipt`, `AuditKeyTrustControl`, `Proposal` (old), `[Decision, Grant, Execution]`, `Event`, `EventIdempotency`, `Proposal` (new), `EXEC_ID#<new_xid>/RESERVE`, `AuditOutbox` | Normal reacquisition (`RELEASED` → `HELD`, `old_gen + 1`) across V1–V6; `V1` = 10 actions (Alt 1 + `EXEC_ID`); `V2–V6` = 13 actions (`+1` release `AuditKeyTrustControl`, `+1` `EXEC_ID`). |
+| **T1E** | Phase 1 | **5** | `PROPOSAL/STATE` (`Update`), `RESERVATION/LOCK` (`Update`), `GRANT/STATE` (`ConditionCheck` absent), `EXPIRY/STATE` (`Put`), `AUDIT/OUTBOX` (`Put`) | Transitions both `Proposal` and `Reservation` to `EXPIRY_AUDIT_PENDING` (`event_type = "ProposalExpiryIntentReserved"`); requires `now_lower >= deadline`. |
+| **T12-P** | Phase 2+ | **4 / 5** | `PROPOSAL/STATE` (`Update`), `EXPIRY/STATE` (`Update`), `AUDIT_RECEIPT#<exp_aid>/VERIFIED` (`ConditionCheck`), `[AUDIT_RECEIPT#<prop_create_aid>/VERIFIED]`, `TRUST#AUDIT_KEY#<exp_skid>#<exp_skv>/CONTROL` (`ConditionCheck`) | Finalizes `PROPOSAL_EXPIRED_AUDIT_PENDING`/`EXPIRY_AUDIT_PENDING` → `EXPIRED`; `T12-P-T1X` = 4 actions (3 without TrustControl); `T12-P-T1E` = 5 actions (4 without TrustControl). |
+| **T12-A** | Phase 2+ | **7** | `PROPOSAL/STATE` (`Update`), `DECISION/STATE` (`Update`), `EXPIRY/STATE` (`Update`), `AUDIT_RECEIPT#<app_aid>/VERIFIED` (`ConditionCheck`), `AUDIT_RECEIPT#<exp_aid>/VERIFIED` (`ConditionCheck`), `GRANT#<grant_id>/STATE` (`ConditionCheck` absent), `TRUST#AUDIT_KEY#<exp_skid>#<exp_skv>/CONTROL` (`ConditionCheck`) | Finalizes `APPROVAL_EXPIRED_AUDIT_PENDING` → `EXPIRED` / `APPROVAL_EXPIRED` (7 actions incl. expiry-key `TrustControl`); no `Grant` created; `Reservation` remains `APPROVAL_EXPIRY_AUDIT_PENDING`. |
+| **T11Q** | Phase 2+ | **10 / 11 / 12** | `Reservation`, `TrustControl` (`QUARANTINED`), `TrustIncident`, `TrustPolicy`, terminal authority checks, `QuarantineRelease`, `AuditOutbox`, `WITNESS_NONCE` | Emergency quarantine-release intent (`RELEASE_AUDIT_PENDING` → `QUARANTINE_RELEASE_AUDIT_PENDING`, `event_type = "QuarantineReleaseRequested"`); `V1/V3=10`, `V2=11`, `V4–V6=12`. |
+| **T12-RQ** | Phase 2+ | **8 / 9 / 10** | `Reservation`, `QuarantineRelease`, emergency `AuditReceipt`, emergency `TrustControl` (`ACTIVE`), terminal authority checks, `WITNESS_NONCE` | Emergency quarantine-release finalization (`QUARANTINE_RELEASE_AUDIT_PENDING` → `RELEASED`); `V1/V3=8`, `V2=9`, `V4–V6=10`. |
+| **T8N-Q** | Phase 2+ | **10 / 13** | Same as `T8N`, except A1/A2/A2-Trust bind `qrid`/`qraid`/`qrpd`/`qrcpt_d`, `QuarantineReleaseRequested`, and emergency `TrustControl` | Emergency reacquisition (`RELEASED` → `HELD`, `old_gen + 1`); `V1=10` (Alt 1 + `EXEC_ID`), `V2–V6=13`. Ordinary `T8N-V1..V6` unchanged. |
+| **T3 / T3F** | Phase 2+ | **9 / 8** | `Proposal` (`APPROVAL_AUDIT_PENDING` only in `T3`), `Decision`, `Reservation`, `Grant`, `AuditReceipt`, `POLICY_VERSION#<policy_version>/IMMUTABLE`, `AuditOutbox`, `IssuerTrustControl`, `AuditKeyTrustControl` | Deferred to Phase 2; `T3` `version_map`: `AUDIT_KEY_TRUST, DECISION, ISSUER_TRUST, PROPOSAL, RESERVATION`; `T3F` `version_map`: `AUDIT_KEY_TRUST, DECISION, GRANT, ISSUER_TRUST, PROPOSAL, RESERVATION`; `Grant` issuance/activation fails closed in Phase 1. |
+| **T6** | Phase 2+ | **11** | `Grant`, `Proposal`, `Reservation`, `Execution`, 2×`AuditReceipt`, `POLICY_VERSION#<policy_version>/IMMUTABLE`, `AuditOutbox` (`ExecutionClaimed`), 2×`TrustControl`, `TXN_COMMIT#<execution_id>/T6` | Deferred to Phase 2; `version_map`: `AUDIT_KEY_TRUST, GRANT, ISSUER_TRUST, PROPOSAL, RESERVATION`; dedicated `T6` Gateway; `consume_approval_grant()` fails closed in Phase 1. |
 | **T7 / T12-G** | Phase 2+ | **9 / 8** | Grant-expiry intent and audit-gated finalization | Deferred to Phase 2. |
 | **T13 / T13F** | Phase 2+ | **7 / 7** | Clock-independent emergency revocation & independent receipt finalization | Deferred to Phase 2. |
 | **TQ / TQF** | Phase 2+ | **4 / 3** | Pre-`T3F` issuer/audit-key quarantine & finalization | Deferred to Phase 2. |
@@ -166,9 +191,9 @@ The following 16 variants are normative design contracts. `RV` denotes `Reservat
    - **A1** `Update` `RESERVATION#<resource_key>/LOCK`: `:res_pre_st = {"S": "HELD"}` (`RV` → `RV + 1`, `RELEASE_AUDIT_PENDING`).
    - **A2** `ConditionCheck` `PROPOSAL#<pid>/STATE`: `#st = :rej AND #sv = :pv AND #did = :did AND #gen = :gen AND #ctx = :ctx_d` (`{":rej": {"S": "REJECTED"}, ":pv": {"N": "<PV>"}, ":did": {"S": "<did>"}, ...}`).
    - **A3** `ConditionCheck` `DECISION#<did>/STATE`: `#st = :rej AND #sv = :dv AND #dec = :rdec AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d` (`{":rej": {"S": "REJECTED"}, ":dv": {"N": "<DV>"}, ":rdec": {"S": "REJECT"}, ...}`).
-   - **A4** `ConditionCheck` `AUDIT_RECEIPT#<rej_aid>/VERIFIED`: `#st = :ver AND #aid = :rej_aid AND #et = :et AND #pd = :rej_pd AND #srv = :srv AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d` (`:et = {"S": "RejectionIntentReserved"}`).
+   - **A4** `ConditionCheck` `AUDIT_RECEIPT#<decision_audit_id>/VERIFIED`: `#st = :ver AND #aid = :dec_aid AND #et = :et AND #pd = :rej_pd AND #srv = :srv AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d` (`:et = {"S": "ProposalRejectionIntentReserved"}`, where `decision_audit_id` is the `T4` rejection-intent audit ID). Does **not** recheck decision signing-key trust after `T5` has finalized `REJECTED` (Policy B).
    - **A5** `Put` `AUDIT#<release_audit_id>/OUTBOX` (`attribute_not_exists(PK)`).
-   - **Uniqueness:** 5 unique `(PK, SK)` pairs: `RESERVATION`, `PROPOSAL`, `DECISION`, `AUDIT_RECEIPT#<rej_aid>`, `AUDIT#<release_audit_id>`.
+   - **Uniqueness:** 5 unique `(PK, SK)` pairs: `RESERVATION`, `PROPOSAL`, `DECISION`, `AUDIT_RECEIPT#<decision_audit_id>`, `AUDIT#<release_audit_id>`.
 
 4. **`T11-V4-GRANT-EXPIRY` (7 distinct actions):**
    - `operation_id = release_id`; `version_map = {"RESERVATION": RV, "PROPOSAL": PV, "DECISION": DV, "GRANT": GV, "EXPIRY": EV}`.
@@ -235,7 +260,7 @@ The following 16 variants are normative design contracts. `RV` denotes `Reservat
    - **A1** `Update` `RECOVERY#<recovery_id>/STATE` (`RCV` → `RCV + 1`).
    - **A2** `ConditionCheck` `PROPOSAL#<old_pid>/STATE`: `#st = :rp AND #sv = :pv AND #did = :did AND #gen = :old_gen AND #ctx = :ctx_d` (`:rp = {"S": "REJECTION_AUDIT_PENDING"}`).
    - **A3** `ConditionCheck` `DECISION#<did>/STATE`: `#st = :rp AND #sv = :dv AND #dec = :rdec AND #pid = :old_pid AND #gen = :old_gen AND #ctx = :ctx_d` (`:rdec = {"S": "REJECT"}`).
-   - **A4** `ConditionCheck` `AUDIT_RECEIPT#<rej_aid>/VERIFIED`: `#st = :ver AND #aid = :rej_aid AND #et = :rej_et AND #pd = :rej_pd AND #srv = :srv_rej AND #pid = :old_pid AND #gen = :old_gen AND #ctx = :ctx_d` (`:rej_et = {"S": "RejectionIntentReserved"}`).
+   - **A4** `ConditionCheck` `AUDIT_RECEIPT#<decision_audit_id>/VERIFIED`: `#st = :ver AND #aid = :dec_aid AND #et = :rej_et AND #pd = :rej_pd AND #srv = :srv_rej AND #pid = :old_pid AND #gen = :old_gen AND #ctx = :ctx_d` (`:rej_et = {"S": "ProposalRejectionIntentReserved"}`).
    - **A5–A6** `ConditionCheck` Recovery Auth and Takeover receipts.
    - **Uniqueness:** 6 unique `(PK, SK)` pairs.
 
@@ -251,11 +276,11 @@ The following 16 variants are normative design contracts. `RV` denotes `Reservat
   - `ExpressionAttributeNames`: `{"#st": "status", "#sv": "state_version", "#rid": "release_id", "#raid": "release_audit_id", "#rpd": "release_payload_digest", "#pid": "proposal_id", "#gen": "generation", "#own": "owner_token_hash", "#ctx": "context_digest", "#rrid": "release_receipt_id", "#rrd": "release_receipt_digest", "#fid": "finalization_id"}`
   - `ExpressionAttributeValues`: `{":rel_pend": {"S": "RELEASE_AUDIT_PENDING"}, ":rv_pend": {"N": "<RV_pend>"}, ":one": {"N": "1"}, ":rid": {"S": "<release_id>"}, ":raid": {"S": "<release_audit_id>"}, ":rpd": {"S": "<release_payload_digest>"}, ":pid": {"S": "<proposal_id>"}, ":gen": {"N": "<generation>"}, ":own_h": {"S": "<owner_token_hash>"}, ":ctx_d": {"S": "<context_digest>"}, ":released": {"S": "RELEASED"}, ":rrid": {"S": "<release_audit_id>"}, ":rrd": {"S": "<release_payload_digest>"}, ":fid": {"S": "<finalization_id>"}}`.
 - **Shared Action 2 (`ConditionCheck` `PK="AUDIT_RECEIPT#<release_audit_id>"`, `SK="VERIFIED"`):**
-  - `ConditionExpression`: `#st = :ver AND #aid = :raid AND #et = :rel_et AND #pd = :rpd AND #rid = :rid AND #srv = :srv_rel AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d` (`:rel_et = {"S": "ReservationReleaseRequested"}`).
+  - `ConditionExpression`: `#st = :ver AND #aid = :raid AND #et = :rel_et AND #pd = :rpd AND #oid = :rid AND #srv = :srv_rel AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d` (`#oid = "object_id"`, `:rel_et = {"S": "ReservationReleaseRequested"}`).
 - **Remaining `ConditionCheck` Actions & Uniqueness:**
   - `T12-R-V1` (5 actions): A1 + A2 + `T11-V1` A2–A4 (`PROPOSAL`, `EXPIRY`, `AUDIT_RECEIPT#<exp_aid>`). 5 unique `(PK, SK)` pairs.
   - `T12-R-V2` (6 actions): A1 + A2 + `T11-V2` A2–A5 (`PROPOSAL`, `DECISION`, `EXPIRY`, `AUDIT_RECEIPT#<exp_aid>`). 6 unique `(PK, SK)` pairs.
-  - `T12-R-V3` (5 actions): A1 + A2 + `T11-V3` A2–A4 (`PROPOSAL`, `DECISION`, `AUDIT_RECEIPT#<rej_aid>`). 5 unique `(PK, SK)` pairs.
+  - `T12-R-V3` (6 actions, Policy B): A1 + A2 + `T11-V3` A2–A4 (`PROPOSAL` with `#rrid`/`#rrd`, `DECISION` with `#rrid`/`#rrd`, `AUDIT_RECEIPT#<decision_audit_id>` with `#rcptd`) + A6 (`ConditionCheck TRUST#AUDIT_KEY#<rel_skid>#<rel_skv>/CONTROL`, `#st = :active AND #sv = :tkv_rel`). If A6 fails because the release key is quarantined while `Reservation` is `RELEASE_AUDIT_PENDING`, `Reservation` remains `RELEASE_AUDIT_PENDING` at unchanged `RV_pend` (interim fail-closed permanent hold; B7 recovery/abort remains OPEN). 6 unique `(PK, SK)` pairs.
   - `T12-R-V4` (7 actions): A1 + A2 + `T11-V4` A2–A6 (`PROPOSAL`, `DECISION`, `GRANT`, `EXPIRY`, `AUDIT_RECEIPT#<gexp_aid>`). 7 unique `(PK, SK)` pairs.
   - `T12-R-V5` (7 actions): A1 + A2 + `T11-V5` A2–A6 (`PROPOSAL`, `DECISION`, `GRANT`, `REVOCATION`, `AUDIT_RECEIPT#<rev_aid>`). *(Excludes `GrantIssued` receipt per IAM-03B §§8/15.11/16.7.)* 7 unique `(PK, SK)` pairs.
   - `T12-R-V6` (7 actions): A1 + A2 + `T11-V6` A2–A6 (`PROPOSAL`, `DECISION`, `GRANT`, `EXECUTION`, `AUDIT_RECEIPT#<exec_aid>`). 7 unique `(PK, SK)` pairs.
@@ -264,6 +289,71 @@ The duplicate-key invariant for all 16 variants is:
 ```text
 len(physical_actions) == len(set((PK, SK) for physical_actions))
 ```
+
+---
+
+### 4.2 T5 — Rejection Finalization Contract (4 Actions — Policy B)
+
+Per [IAM-03B v1.7.1 §8 `T5` (L429–L436)](IAM-03B-v1.7.1.md#L429-L436), [`T12-S` (L594)](IAM-03B-v1.7.1.md#L594), and approved Policy B ([IAM-03B v1.7.2](IAM-03B-v1.7.2-change-proposal.md)), `T5` finalizes an accepted `T4` rejection from `REJECTION_AUDIT_PENDING` (`PV_pre`, `DV_pre`) to terminal `REJECTED` (`PV_rej = PV_pre + 1`, `DV_rej = DV_pre + 1`) on `Proposal` and `Decision`, while atomically verifying `AuditKeyTrustControl` is `ACTIVE`. `T5` uses the authoritative `T4` rejection-intent `AuditReceipt` (`decision_audit_id`), creates **no** separate `T5` `AuditOutbox`, and **never** reads, updates, or releases `RESERVATION#<resource_key>/LOCK`.
+
+#### Deterministic Identifiers, Canonicalization & `ClientRequestToken`
+- **`decision_audit_id`:** `hex(H("iam03b-audit-v1", "ProposalRejectionIntentReserved", decision_id, "1", rejection_payload_digest))` (target object: `decision_id`; initial `Decision.state_version`: `"1"`).
+- **`finalization_id`:** `hex(H("rejection-finalize-v1", proposal_id, decision_id, decision_audit_id, decimal(pv_pre), decimal(dv_pre)))`.
+- **Distinct Digest Definitions:**
+  - `rejection_payload_digest` (`payload_digest` on `AuditOutbox`/`AuditReceipt`): `sha256(canonical_t4_outbox_bytes).hexdigest()` — digest of the immutable canonical `T4` rejection `AuditOutbox` payload.
+  - `txn_payload_digest`: canonical `T5` `TransactWriteItems` request payload digest used in `ClientRequestToken` derivation (distinct from `T4` `AuditReceipt.payload_digest` `rejection_payload_digest`).
+  - `manifest_digest`: `sha256(canonical_sink_manifest_bytes).hexdigest()` — digest of the WORM sink/verifier manifest binding event bytes, sink object/version, and signature.
+  - `rejection_receipt_digest` (`receipt_digest` on `AuditReceipt`, persisted on `Proposal`/`Decision` as `rejection_receipt_digest`): `sha256(canonical_audit_receipt_bytes).hexdigest()` — digest of the immutable `AuditReceipt` verification envelope (`schema`, `audit_id`, `authenticated_subject_ref`, `context_digest`, `decision_id`, `event_type`, `generation`, `manifest_digest`, `object_id`, `payload_digest`, `proposal_id`, `signature_algorithm`, `signature_digest`, `signing_key_id`, `signing_key_version`, `sink_acceptance_time`, `sink_account`, `sink_id`, `sink_object_key`, `sink_record_version`, `sink_region`, `status`, `verification_profile`, `verification_result`, `verifier_id`, `verifier_version`). Only `receipt_digest` itself is excluded from the input map.
+- **Canonicalization, Types & Optional/Null Handling (`receipt_digest` & `ClientRequestToken`):**
+  - `receipt_digest` and `canonical_expected_version_map` are serialized using `IdempotencyStore._jcs_canonicalize` (keys sorted by UTF-16BE code units—equivalent to ASCII lexicographical order for these field names—`separators=(",", ":")`, canonical base-10 integer for `generation` (`N`) / version numbers, UTF-8 encoded). Optional/path-specific fields (e.g., `decision_id`, `authenticated_subject_ref` on non-decision events) are explicitly encoded as JSON `null` when absent so field sets remain fixed; all 26 `receipt_digest` fields are always present in the serialized map. *(Follows existing `IdempotencyStore` implementation with selected RFC 8785 Appendix B vector coverage; full RFC 8785 compliance is not claimed.)*
+  - `H(domain, fields...)` hashes `domain_ascii || 0x00 || (uint64_be(len(field_bytes)) || field_bytes)*`.
+- **`ClientRequestToken`:** First 32 lowercase hex characters (16 bytes) of `H("iam03b-txn-v1", "T5", finalization_id, txn_payload_digest, canonical_expected_version_map)`.
+- **Deterministic Test Vectors (verified):**
+  - **Vector A (`finalization_id` & `ClientRequestToken`, 4-action Policy B):** Inputs `proposal_id = "prop-001"`, `decision_id = "dec-001"`, `decision_audit_id = "audit-dec-001"`, `PV_pre = 2`, `DV_pre = 1`, `TKV_DEC = 1`, `txn_payload_digest = "a" * 64` → `canonical_expected_version_map = {"AUDIT_KEY_TRUST":1,"DECISION":1,"PROPOSAL":2}`, `finalization_id = febf0126e7b6b283cf6631d334189bd2d3556a0959665d829d0b49f1c3fd7eeb`, `H("iam03b-txn-v1", ...) = 3a34e9a4f7fd2348c5c5d30e0b396eee8b573c73d021a9fa85512e3ada2d41f4`, `ClientRequestToken = 3a34e9a4f7fd2348c5c5d30e0b396eee`. *(Separate from `IAM-03B v1.7.2` §2.4 Vector 1 fixture `prop-2026-0001`/`dec-2026-0001`, which yields `ClientRequestToken = c58774ee57b9ca7827003e5ac9acb2e7`.)*
+  - **Vector B (`receipt_digest`):** Inputs `schema = "iam03b-audit-receipt-v1"`, `audit_id = "audit-dec-001"`, `event_type = "ProposalRejectionIntentReserved"`, `object_id = "dec-001"`, `decision_id = "dec-001"`, `proposal_id = "prop-001"`, `generation = 1`, `context_digest = "b" * 64`, `authenticated_subject_ref = "arn:aws:sts::111122223333:assumed-role/approver/alice"`, `payload_digest = "a" * 64`, `manifest_digest = "c" * 64`, `signature_digest = "d" * 64`, `signing_key_id = "arn:aws:kms:us-east-1:444455556666:key/1234"`, `signing_key_version = "v1"`, `signature_algorithm = "ECDSA_SHA_256"`, `verification_profile = "SIGNED_MANIFEST_V1"`, `verifier_id = "receipt-verifier-01"`, `verifier_version = "1.0.0"`, `verification_result = "VERIFIED"`, `sink_account = "444455556666"`, `sink_region = "us-east-1"`, `sink_id = "audit-worm-bucket"`, `sink_object_key = "events/audit-dec-001.json"`, `sink_record_version = "ver-0001"`, `sink_acceptance_time = "2026-12-25T05:00:00Z"`, `status = "VERIFIED"` → `receipt_digest = b697d9150f01bcc7ab75046af6ed5fc441357cda6c3af4a8fd91c612864fad51`.
+
+#### Action-by-Action `TransactWriteItems` Contract (4 Distinct Physical Keys)
+
+1. **Action 1 — `Update` `PK="PROPOSAL#<proposal_id>"`, `SK="STATE"`:**
+   - **Pre-state / Pre-version:** `#st = "REJECTION_AUDIT_PENDING"`, `#sv = :pv_pre` (`N`).
+   - **Post-state / Post-version:** `#st = "REJECTED"`, `#sv = :pv_pre + 1` (`PV_rej`, `N`), `finalization_id`, `rejection_receipt_id`, `rejection_receipt_digest`.
+   - **`ConditionExpression`:** `#st = :rej_pend AND #sv = :pv_pre AND #pid = :pid AND #intent_id = :did AND #blk_gen = :gen AND #ctx = :ctx_d AND #ddl = :ddl`
+   - **`UpdateExpression`:** `SET #st = :rej, #sv = #sv + :one, #fid = :fid, #rrid = :dec_aid, #rrd = :rej_rcpt_d`
+   - **`ExpressionAttributeNames`:** `{"#st": "status", "#sv": "state_version", "#pid": "proposal_id", "#intent_id": "decision_intent_id", "#blk_gen": "bucket_lock_generation", "#ctx": "context_digest", "#ddl": "decision_deadline", "#fid": "finalization_id", "#rrid": "rejection_receipt_id", "#rrd": "rejection_receipt_digest"}`
+   - **`ExpressionAttributeValues`:** `{":rej_pend": {"S": "REJECTION_AUDIT_PENDING"}, ":pv_pre": {"N": "<PV_pre>"}, ":one": {"N": "1"}, ":pid": {"S": "<proposal_id>"}, ":did": {"S": "<decision_id>"}, ":gen": {"N": "<generation>"}, ":ctx_d": {"S": "<context_digest>"}, ":ddl": {"N": "<decision_deadline>"}, ":rej": {"S": "REJECTED"}, ":fid": {"S": "<finalization_id>"}, ":dec_aid": {"S": "<decision_audit_id>"}, ":rej_rcpt_d": {"S": "<rejection_receipt_digest>"}}`
+
+2. **Action 2 — `Update` `PK="DECISION#<decision_id>"`, `SK="STATE"`:**
+   - **Pre-state / Pre-version:** `#st = "REJECTION_AUDIT_PENDING"`, `#sv = :dv_pre` (`N`), `decision = "REJECT"`.
+   - **Post-state / Post-version:** `#st = "REJECTED"`, `#sv = :dv_pre + 1` (`DV_rej`, `N`), `finalization_id`, `rejection_receipt_id`, `rejection_receipt_digest`.
+   - **`ConditionExpression`:** `#st = :rej_pend AND #sv = :dv_pre AND #dec = :rdec AND #did = :did AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d AND #sub = :sub`
+   - **`UpdateExpression`:** `SET #st = :rej, #sv = #sv + :one, #fid = :fid, #rrid = :dec_aid, #rrd = :rej_rcpt_d`
+   - **`ExpressionAttributeNames`:** `{"#st": "status", "#sv": "state_version", "#dec": "decision", "#did": "decision_id", "#pid": "proposal_id", "#gen": "generation", "#ctx": "context_digest", "#sub": "authenticated_subject_ref", "#fid": "finalization_id", "#rrid": "rejection_receipt_id", "#rrd": "rejection_receipt_digest"}`
+   - **`ExpressionAttributeValues`:** `{":rej_pend": {"S": "REJECTION_AUDIT_PENDING"}, ":dv_pre": {"N": "<DV_pre>"}, ":one": {"N": "1"}, ":rdec": {"S": "REJECT"}, ":did": {"S": "<decision_id>"}, ":pid": {"S": "<proposal_id>"}, ":gen": {"N": "<generation>"}, ":ctx_d": {"S": "<context_digest>"}, ":sub": {"S": "<authenticated_subject_ref>"}, ":rej": {"S": "REJECTED"}, ":fid": {"S": "<finalization_id>"}, ":dec_aid": {"S": "<decision_audit_id>"}, ":rej_rcpt_d": {"S": "<rejection_receipt_digest>"}}`
+
+3. **Action 3 — `ConditionCheck` `PK="AUDIT_RECEIPT#<decision_audit_id>"`, `SK="VERIFIED"`:**
+   - **`ConditionExpression`:** `#st = :ver AND #sch = :sch AND #aid = :dec_aid AND #et = :rej_et AND #oid = :did AND #pd = :rej_pd AND #md = :md AND #rcptd = :rej_rcpt_d AND #sigd = :sig_d AND #skid = :skid AND #skv = :skv AND #salg = :salg AND #vp = :vp AND #vid = :vid AND #vver = :vver AND #vres = :vres AND #sa = :sa AND #sr = :sr AND #sid = :sid AND #sok = :sok AND #srv = :srv AND #sat = :sat AND #did = :did AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d AND #sub = :sub`
+   - **`ExpressionAttributeNames`:** `{"#st": "status", "#sch": "schema", "#aid": "audit_id", "#et": "event_type", "#oid": "object_id", "#pd": "payload_digest", "#md": "manifest_digest", "#rcptd": "receipt_digest", "#sigd": "signature_digest", "#skid": "signing_key_id", "#skv": "signing_key_version", "#salg": "signature_algorithm", "#vp": "verification_profile", "#vid": "verifier_id", "#vver": "verifier_version", "#vres": "verification_result", "#sa": "sink_account", "#sr": "sink_region", "#sid": "sink_id", "#sok": "sink_object_key", "#srv": "sink_record_version", "#sat": "sink_acceptance_time", "#did": "decision_id", "#pid": "proposal_id", "#gen": "generation", "#ctx": "context_digest", "#sub": "authenticated_subject_ref"}`
+   - **`ExpressionAttributeValues`:** `{":ver": {"S": "VERIFIED"}, ":sch": {"S": "iam03b-audit-receipt-v1"}, ":dec_aid": {"S": "<decision_audit_id>"}, ":rej_et": {"S": "ProposalRejectionIntentReserved"}, ":rej_pd": {"S": "<rejection_payload_digest>"}, ":md": {"S": "<manifest_digest>"}, ":rej_rcpt_d": {"S": "<rejection_receipt_digest>"}, ":sig_d": {"S": "<signature_digest>"}, ":skid": {"S": "<signing_key_id>"}, ":skv": {"S": "<signing_key_version>"}, ":salg": {"S": "<signature_algorithm>"}, ":vp": {"S": "SIGNED_MANIFEST_V1"}, ":vid": {"S": "<verifier_id>"}, ":vver": {"S": "<verifier_version>"}, ":vres": {"S": "VERIFIED"}, ":sa": {"S": "<sink_account>"}, ":sr": {"S": "<sink_region>"}, ":sid": {"S": "<sink_id>"}, ":sok": {"S": "<sink_object_key>"}, ":srv": {"S": "<sink_record_version>"}, ":sat": {"S": "<sink_acceptance_time>"}, ":did": {"S": "<decision_id>"}, ":pid": {"S": "<proposal_id>"}, ":gen": {"N": "<generation>"}, ":ctx_d": {"S": "<context_digest>"}, ":sub": {"S": "<authenticated_subject_ref>"}}`
+
+4. **Action 4 — `ConditionCheck` `PK="TRUST#AUDIT_KEY#<signing_key_id>#<signing_key_version>"`, `SK="CONTROL"`:**
+   - **`ConditionExpression`:** `#st = :active AND #sv = :tkv_dec`
+   - **`ExpressionAttributeNames`:** `{"#st": "status", "#sv": "state_version"}`
+   - **`ExpressionAttributeValues`:** `{":active": {"S": "ACTIVE"}, ":tkv_dec": {"N": "<TKV_DEC>"}}`
+
+#### Cryptographic Evidence, Verification Profile & Atomic Trust-Revocation Fence (Policy B)
+- **No DynamoDB cryptographic verification:** DynamoDB `ConditionCheck` checks stored equality only; it does **not** verify cryptographic signatures.
+- **Mandatory verification profile (`SIGNED_MANIFEST_V1`):** `T5` requires `verification_profile = "SIGNED_MANIFEST_V1"`—mandatory cryptographic signature verification over the signed sink manifest (binding canonical event bytes, `sink_account`, `sink_region`, `sink_id`, `sink_object_key`, `sink_record_version`, and `sink_acceptance_time`). Authoritative sink readback is **supplementary evidence only** and is **not** accepted as a standalone verification profile for `T5`. The separate **Receipt Verifier** validates the signed manifest before conditionally creating `AUDIT_RECEIPT#<decision_audit_id>/VERIFIED` (`attribute_not_exists(PK)`, no TTL, WORM sink retention), and the `T5` finalizer independently re-validates the signed manifest and `receipt_digest` before constructing `T5`.
+- **Atomic trust-revocation fence (`T5` vs. `TQ`):** Action 4 serializes `T5` with `TQ` on `TRUST#AUDIT_KEY#<signing_key_id>#<signing_key_version>/CONTROL`. If `TQ` wins first, `T5` fails closed on Action 4 and `Proposal`/`Decision` remain `REJECTION_AUDIT_PENDING`. If `T5` wins first, `Proposal`/`Decision` become sticky `REJECTED` (`PV_rej`, `DV_rej`), `T11-V3` does not recheck the decision key, and `T12-R-V3` checks the release signing key's `AuditKeyTrustControl` at commit time. Policy B never authorizes S3 execution or weakens positive trust controls (`T3`/`T3F`/`T6`/`T7`/`T12-G`).
+
+- **Physical-Key Uniqueness Register:** 4 distinct `(PK, SK)` pairs: `PROPOSAL#<proposal_id>/STATE`, `DECISION#<decision_id>/STATE`, `AUDIT_RECEIPT#<decision_audit_id>/VERIFIED`, `TRUST#AUDIT_KEY#<signing_key_id>#<signing_key_version>/CONTROL`. `RESERVATION` is never accessed.
+- **Deadline Invariant:** `T5` does not check `now_upper < decision_deadline`; it may finalize after `decision_deadline` because `T4` accepted and persisted the rejection before the deadline.
+- **Lost-Response, Cancellation & Idempotent Finalization:** Strongly read `PROPOSAL#<proposal_id>/STATE`, `DECISION#<decision_id>/STATE`, and `AUDIT_RECEIPT#<decision_audit_id>/VERIFIED`:
+  - Both `Proposal` and `Decision` are `REJECTED` with matching `finalization_id`, `rejection_receipt_id == decision_audit_id`, and `rejection_receipt_digest == AuditReceipt.receipt_digest` → recover success (idempotent completion).
+  - Both remain `REJECTION_AUDIT_PENDING` at exact `PV_pre`/`DV_pre`, the receipt verifies, and `AuditKeyTrustControl` is `ACTIVE` at `TKV_DEC` → retry identical `T5` transaction.
+  - Mismatched pair, missing/invalid receipt, or changed version → fail closed (integrity incident).
+- **T5 vs. T8E Concurrency:** `T5` and `T8E` contend on the same `Proposal` and `Decision` keys:
+  - **If `T5` wins first:** `Proposal` and `Decision` become `REJECTED`, making `T8E` ineligible; `T11-V3` → `T12-R-V3` release must complete before `T8N`.
+  - **If `T8E` wins first:** `T8E` replaces `Reservation` (`generation + 1`) while preserving historical `Proposal`/`Decision` in `REJECTION_AUDIT_PENDING` at unchanged `PV`/`DV`. `T5` remains eligible to finalize the historical rejection; `T11-V3` later fails its `Reservation` `HELD`/`generation` condition without releasing the replacement `Reservation`.
 
 At implementation, code and tests shall reject any mismatch; DynamoDB rejects duplicate item keys in
 `TransactWriteItems`.
@@ -274,6 +364,387 @@ At implementation, code and tests shall reject any mismatch; DynamoDB rejects du
     - All expected post-state versions and matching digests present → recover committed result (for `T0`, same execution recovers in-memory `owner_token` only if `owner_token_hash` matches; new processes receive `None` and wait for lease expiry).
     - All pre-state versions intact and `Put` keys absent → retry identical transaction with same `ClientRequestToken` and payload.
     - Mixed/conflicting state → fail closed as integrity incident.
+
+---
+
+### 4.3 T8E — Authorized Early Recovery and Takeover Contract (11 / 14 Actions)
+
+Per [IAM-03B-v1.7.1.md §8 `T8E` (L491–L504)](IAM-03B-v1.7.1.md#L491-L504), Phase 3A, and Phase 7G.4-R2 approved design decisions (Option D identity model; Alt 1; `AuditKeyTrustControl` on `RecoveryAuthorized`; `"ProposalCreated"` literal; permanent `EXEC_ID` reservation), `T8E` atomically replaces an eligible `Reservation` (`generation + 1`), creates `RecoveryRequest` (`RECOVERY_AUDIT_PENDING`), a replacement `Proposal` (`PROPOSAL_AUDIT_PENDING` with retained `workflow_execution_arn` and new UUIDv4 `execution_id`), and `EXEC_ID#<new_execution_id>/RESERVE`, updates `Event` and `EventIdempotency`, and emits deterministic takeover and new-proposal `AuditOutbox` records.
+
+#### Action Counts & Alt 1 Reconciliation
+- **`PENDING_APPROVAL` path — 11 actions:** Replaces `v1.7.1`'s 11-action count by omitting `Grant` (A4) and `Execution` (A5) absence checks (`-2`) via Alt 1's `attribute_not_exists(decision_intent_id)` invariant on `Proposal` A2, and adding `AuditKeyTrustControl` (`+1`) + `EXEC_ID#<new_execution_id>/RESERVE` (`+1`). Under valid `T3`/`T6` transactions, neither `Grant` nor `Execution` can exist without a `Decision` and `Proposal` state transition.
+- **`APPROVAL_AUDIT_PENDING` path — 14 actions:** `v1.7.1`'s 12 actions + `AuditKeyTrustControl` (`+1`) + `EXEC_ID#<new_execution_id>/RESERVE` (`+1`).
+- **`REJECTION_AUDIT_PENDING` path — 14 actions:** `v1.7.1`'s 12 actions (A2 is `ConditionCheck` on `Proposal`, preserving `REJECTION_AUDIT_PENDING` for `T5`) + `AuditKeyTrustControl` (`+1`) + `EXEC_ID#<new_execution_id>/RESERVE` (`+1`).
+
+#### Deterministic Identifiers, Execution Identity & `ClientRequestToken`
+- **`recovery_id`:** `hex(H("reservation-recovery-v1", recovery_key_hash, old_proposal_id, decimal(old_generation), old_owner_token_hash, old_context_digest, replacement_context_digest, recovery_payload_digest))`.
+- **`new_proposal_id`:** `hex(H("recovery-proposal-v1", recovery_id, decimal(next_event_sequence)))`.
+- **`Execution` identity (`execution_id`) & Option D:** Per Option D, `Proposal` persists immutable top-level `workflow_execution_arn` (`S`, retained from trusted orchestration context) and a new CSPRNG UUIDv4 `execution_id` (`S`, issued by `ProposalAuthorizationProvider`), both also bound inside RFC 8785 JCS `context_canonical_json` (`schema = "iam03b-proposal-context-v1"`) and `context_digest = SHA-256("iam03b-context-v1\0" || canonical_context_bytes)`. `T8E` atomically reserves `EXEC_ID#<new_execution_id>/RESERVE` (`attribute_not_exists(PK)`). *(Not yet implemented in `idempotency.py`.)*
+- **`grant_id` (Decision-present paths):** `hex(H("iam03b-grant-v1", old_proposal_id, decision_id, decimal(old_generation), old_context_digest))` ([IAM-03B L394](IAM-03B-v1.7.1.md#L394)).
+- **`takeover_audit_id`:** `hex(H("iam03b-audit-v1", "ReservationTakeoverCompleted", recovery_id, "1", takeover_payload_digest))`.
+- **`new_proposal_audit_id`:** `hex(H("iam03b-audit-v1", "ProposalCreated", new_proposal_id, "1", new_proposal_payload_digest))`.
+- **`canonical_expected_version_map` (`IdempotencyStore._jcs_canonicalize`):**
+  - `PENDING_APPROVAL`: `{"AUDIT_KEY_TRUST":<TKV_REC>,"EVENT":<EV>,"EVENT_IDEM":<IV>,"PROPOSAL":<PV_old>,"RESERVATION":<RV>}`
+  - `APPROVAL_AUDIT_PENDING`: `{"AUDIT_KEY_TRUST":<TKV_REC>,"DECISION":<DV>,"EVENT":<EV>,"EVENT_IDEM":<IV>,"PROPOSAL":<PV_old>,"RESERVATION":<RV>}`
+  - `REJECTION_AUDIT_PENDING`: `{"AUDIT_KEY_TRUST":<TKV_REC>,"DECISION":<DV_pre>,"EVENT":<EV>,"EVENT_IDEM":<IV>,"PROPOSAL":<PV_pre>,"RESERVATION":<RV>}`
+- **`ClientRequestToken`:** First 32 lowercase hex chars of `H("iam03b-txn-v1", "T8E", recovery_id, txn_payload_digest, canonical_expected_version_map)`, where `txn_payload_digest` is the canonical `T8E` transaction payload digest (distinct from `recovery_payload_digest`, `takeover_payload_digest`, and `new_proposal_payload_digest`).
+
+#### Ordered `TransactWriteItems` Actions (All `(PK, SK)` Targets Distinct)
+
+1. **A1 (`Update` `PK="RESERVATION#<canonical_bucket_key>"`, `SK="LOCK"` — all paths):**
+   - **Cond:** `#st = :held AND #sv = :rv AND #pid = :old_pid AND #gen = :old_gen AND #own = :old_own_h AND #ctx = :old_ctx_d`
+   - **Upd:** `SET #pid = :new_pid, #gen = #gen + :one, #own = :new_own_h, #ctx = :new_ctx_d, #ddl = :new_ddl, #sv = #sv + :one`
+   - **Names:** `{"#st":"status","#sv":"state_version","#pid":"proposal_id","#gen":"generation","#own":"owner_token_hash","#ctx":"context_digest","#ddl":"deadline"}`
+   - **Values:** `{":held":{"S":"HELD"},":rv":{"N":"<RV>"},":one":{"N":"1"},":old_pid":{"S":"<old_pid>"},":old_gen":{"N":"<old_gen>"},":old_own_h":{"S":"<old_own_h>"},":old_ctx_d":{"S":"<old_ctx_d>"},":new_pid":{"S":"<new_pid>"},":new_own_h":{"S":"<new_own_h>"},":new_ctx_d":{"S":"<new_ctx_d>"},":new_ddl":{"N":"<new_deadline>"}}`
+   - **Pre → Post:** `HELD` (`RV`, `old_gen`) → `HELD` (`RV + 1`, `old_gen + 1`, `new_pid`).
+2. **A2 (`PK="PROPOSAL#<old_pid>"`, `SK="STATE"` — path-specific):**
+   - **`PENDING_APPROVAL` (`Update`):**
+     - **Cond:** `#st = :pa AND #sv = :pv_old AND #pid = :old_pid AND #blk_gen = :old_gen AND #ctx = :old_ctx_d AND attribute_not_exists(#intent_id)`
+     - **Upd:** `SET #st = :sup_pend, #sv = #sv + :one, #recid = :rec_id`
+     - **Names:** `{"#st":"status","#sv":"state_version","#pid":"proposal_id","#blk_gen":"bucket_lock_generation","#ctx":"context_digest","#intent_id":"decision_intent_id","#recid":"recovery_id"}`
+     - **Values:** `{":pa":{"S":"PENDING_APPROVAL"},":pv_old":{"N":"<PV_old>"},":one":{"N":"1"},":old_pid":{"S":"<old_pid>"},":old_gen":{"N":"<old_gen>"},":old_ctx_d":{"S":"<old_ctx_d>"},":sup_pend":{"S":"SUPERSEDED_AUDIT_PENDING"},":rec_id":{"S":"<recovery_id>"}}`
+   - **`APPROVAL_AUDIT_PENDING` (`Update`):**
+     - **Cond:** `#st = :ap AND #sv = :pv_old AND #pid = :old_pid AND #blk_gen = :old_gen AND #ctx = :old_ctx_d AND #intent_id = :did`
+     - **Upd:** `SET #st = :sup_pend, #sv = #sv + :one, #recid = :rec_id` (`PV_old` → `PV_old + 1`).
+   - **`REJECTION_AUDIT_PENDING` (`ConditionCheck` — no mutation):**
+     - **Cond:** `#st = :rp AND #sv = :pv_pre AND #pid = :old_pid AND #blk_gen = :old_gen AND #ctx = :old_ctx_d AND #intent_id = :did` (`:rp = {"S":"REJECTION_AUDIT_PENDING"}`; `PV_pre` unchanged for `T5`).
+3. **A3 (`ConditionCheck` `PK="DECISION#<did>"`, `SK="STATE"` — `APPROVAL_AUDIT_PENDING` & `REJECTION_AUDIT_PENDING` only; omitted on `PENDING_APPROVAL`):**
+   - **Cond (`APPROVAL_AUDIT_PENDING`):** `#st = :ap AND #sv = :dv AND #dec = :adec AND #did = :did AND #pid = :old_pid AND #gen = :old_gen AND #ctx = :old_ctx_d` (`:adec = {"S":"APPROVE"}`).
+   - **Cond (`REJECTION_AUDIT_PENDING`):** `#st = :rp AND #sv = :dv_pre AND #dec = :rdec AND #did = :did AND #pid = :old_pid AND #gen = :old_gen AND #ctx = :old_ctx_d` (`:rdec = {"S":"REJECT"}`).
+4. **A4 (`ConditionCheck` `PK="GRANT#<grant_id>"`, `SK="STATE"` — Decision-present paths only; omitted on `PENDING_APPROVAL`):**
+   - **Cond:** `attribute_not_exists(PK)` (`grant_id` derived from `H("iam03b-grant-v1", old_pid, did, old_gen, old_ctx_d)`).
+5. **A5 (`ConditionCheck` `PK="EXECUTION#<execution_id>"`, `SK="STATE"` — Decision-present paths only; omitted on `PENDING_APPROVAL`):**
+   - **Cond:** `attribute_not_exists(PK)` (`execution_id` from `ProposalContext.execution_id`).
+6. **A6 (`ConditionCheck` `PK="AUDIT_RECEIPT#<recovery_auth_aid>"`, `SK="VERIFIED"` — all paths):**
+   - **Cond:** `#st = :ver AND #sch = :sch AND #aid = :rarid AND #et = :ra_et AND #oid = :rec_id AND #pd = :ra_pd AND #md = :ra_md AND #rcptd = :ra_rcpt_d AND #sigd = :ra_sig_d AND #skid = :rec_skid AND #skv = :rec_skv AND #salg = :ra_salg AND #vp = :vp AND #vid = :vid AND #vver = :vver AND #vres = :ver AND #srv = :srv_ra AND #pid = :old_pid AND #gen = :old_gen AND #ctx = :old_ctx_d` (`:ra_et = {"S":"RecoveryAuthorized"}`, `:vp = {"S":"SIGNED_MANIFEST_V1"}`).
+7. **A6-Trust (`ConditionCheck` `PK="TRUST#AUDIT_KEY#<rec_skid>#<rec_skv>"`, `SK="CONTROL"` — all paths):**
+   - **Cond:** `#st = :active AND #sv = :tkv_rec`
+   - **Names:** `{"#st":"status","#sv":"state_version"}`
+   - **Values:** `{":active":{"S":"ACTIVE"},":tkv_rec":{"N":"<TKV_REC>"}}`
+8. **A7 (`Put` `PK="RECOVERY#<recovery_id>"`, `SK="STATE"` — all paths):**
+   - **Cond:** `attribute_not_exists(PK)`
+   - **Item:** `recovery_id`, `old_proposal_id`, `new_proposal_id`, `old_generation` (`N`), `new_generation` (`N`: `old_gen + 1`), `old_reservation_version` (`N`: `RV`), `recovery_payload_digest`, `status = "RECOVERY_AUDIT_PENDING"`, `recovery_state_version = 1` (`N`), `recovery_auth_receipt_id = <recovery_auth_aid>`.
+9. **A8 (`Update` `PK="EVENT#<scoped_event_key>"`, `SK="STATE"` — all paths):**
+   - **Cond:** `#oed = :ev_d AND #sv = :ev AND #pseq = :old_seq AND #lep = :exp_ep`
+   - **Upd:** `SET #pid = :new_pid, #pseq = #pseq + :one, #sv = #sv + :one`
+   - **Names:** `{"#oed":"original_event_digest","#sv":"state_version","#pseq":"proposal_sequence","#lep":"lease_epoch","#pid":"proposal_id"}`
+   - **Values:** `{":ev_d":{"S":"<original_event_digest>"},":ev":{"N":"<EV>"},":old_seq":{"N":"<old_seq>"},":exp_ep":{"N":"<expected_epoch>"},":new_pid":{"S":"<new_pid>"},":one":{"N":"1"}}`
+10. **A9 (`Update` `PK="EVENT_IDEM#<scoped_event_key>"`, `SK="INTAKE"` — all paths):**
+    - **Cond:** `#oed = :ev_d AND #sv = :iv AND #pseq = :old_seq`
+    - **Upd:** `SET #recid = :rec_id, #pid = :new_pid, #pseq = #pseq + :one, #sv = #sv + :one`
+    - **Names:** `{"#oed":"original_event_digest","#sv":"state_version","#pseq":"proposal_sequence","#recid":"recovery_id","#pid":"proposal_id"}`
+    - **Values:** `{":ev_d":{"S":"<original_event_digest>"},":iv":{"N":"<IV>"},":old_seq":{"N":"<old_seq>"},":rec_id":{"S":"<recovery_id>"},":new_pid":{"S":"<new_pid>"},":one":{"N":"1"}}`
+11. **A10 (`Put` `PK="PROPOSAL#<new_pid>"`, `SK="STATE"` — all paths):**
+    - **Cond:** `attribute_not_exists(PK)`
+    - **Item:** Replacement `Proposal` (`status = "PROPOSAL_AUDIT_PENDING"`, `state_version = 1`, `bucket_lock_generation = old_gen + 1`, `workflow_execution_arn` retained, new UUIDv4 `execution_id`, `context_canonical_json`, `context_digest = <new_ctx_d>`, `original_event_digest`, `decision_deadline = <new_deadline>`).
+12. **A10-Exec (`Put` `PK="EXEC_ID#<new_execution_id>"`, `SK="RESERVE"` — all paths):**
+    - **Cond:** `attribute_not_exists(PK)` → `execution_id = <new_execution_id>`, `proposal_id = <new_pid>`, `workflow_execution_arn`, `context_digest = <new_ctx_d>`, `status = "RESERVED"`.
+13. **A11 (`Put` `PK="AUDIT#<takeover_aid>"`, `SK="OUTBOX"` — all paths):**
+    - **Cond:** `attribute_not_exists(PK)`
+    - **Item:** `audit_id = <takeover_aid>`, `event_type = "ReservationTakeoverCompleted"`, `object_id = <recovery_id>`, `state_version = 1`, `payload_digest = <takeover_pd>`, `canonical_payload`, `delivery_state = "PENDING"`.
+14. **A12 (`Put` `PK="AUDIT#<new_proposal_aid>"`, `SK="OUTBOX"` — all paths):**
+    - **Cond:** `attribute_not_exists(PK)`
+    - **Item:** `audit_id = <new_proposal_aid>`, `event_type = "ProposalCreated"`, `object_id = <new_pid>`, `state_version = 1`, `payload_digest = <new_prop_pd>`, `canonical_payload`, `delivery_state = "PENDING"`.
+
+#### Races, Lost-Response Recovery & Stale-Worker Fencing
+- **Races:**
+  - **`T8E` vs. `T5`:** Contend on `PROPOSAL#<old_pid>/STATE` and `DECISION#<did>/STATE`; if `T5` commits `REJECTED` first, `T8E` fails; if `T8E` commits first, `Proposal`/`Decision` stay `REJECTION_AUDIT_PENDING` for `T5` while `T11-V3` later fails its `Reservation` `HELD`/`generation` check.
+  - **`T8E` vs. `T3` / `T3X`:** Contend on `PROPOSAL#<old_pid>/STATE` and `RESERVATION#<canonical_bucket_key>/LOCK`; at most one commits.
+  - **`T8E` vs. `T1E` / `T11`:** `T8E` is **ineligible** in `PROPOSAL_AUDIT_PENDING`, `EXPIRY_AUDIT_PENDING`, `APPROVED`, `APPROVED_HOLD`, `EXECUTING`, `RELEASE_AUDIT_PENDING`, and `RELEASED`.
+  - **`T8E` vs. `TQ`:** Serialize on `TRUST#AUDIT_KEY#<rec_skid>#<rec_skv>/CONTROL` (A6-Trust); if `TQ` commits first, `T8E` fails closed.
+- **Stale-worker & lease fencing:** A8 (`lease_epoch = :expected_epoch`, `state_version = :ev`) and A1 (`owner_token_hash`, `generation`, `RV`) reject stale workers.
+- **Lost-response recovery & retry classification:** Strongly read `RECOVERY#<recovery_id>/STATE`, `PROPOSAL#<old_pid>/STATE`, `PROPOSAL#<new_pid>/STATE`, `RESERVATION#<canonical_bucket_key>/LOCK`, `EVENT`, `EVENT_IDEM`, and both outboxes:
+  - All post-state records match `recovery_id` and `old_gen + 1` → recover committed takeover.
+  - All pre-state versions remain intact, `A6-Trust` is `ACTIVE`, and all deterministic `Put` keys (`A7`, `A10`, `A11`, `A12`) are absent → retry identical `T8E` with same `ClientRequestToken`.
+  - Mixed state or version mismatch → fail closed as integrity incident.
+
+---
+
+### 4.4 T8N — Normal Reacquisition After Terminal Release Contract (10 / 13 Actions)
+
+Per [IAM-03B-v1.7.1.md §8 `T8N` (L471–L489)](IAM-03B-v1.7.1.md#L471-L489), Phase 4A, and Phase 7G.4-R2 approved design decisions (Alt 1 on `V1`; `reacquisition-proposal-v1`; `ReservationReleaseRequested`; `lease_epoch` on A8 + `AuditKeyTrustControl` on release key; Option D `Proposal` + `EXEC_ID#<new_execution_id>/RESERVE`; `"ProposalCreated"`), `T8N` re-acquires a `RELEASED` `Reservation` (`HELD` at `old_generation + 1`) across paths `V1`–`V6`.
+
+#### Action Counts & Path Structure (`V1`–`V6`)
+- **`V1` (Proposal creation / normal expiry, no `Decision`) — 10 actions:** Replaces `v1.7.1`'s 10-action count by omitting `Grant` (A6) and `Execution` (A7) absence checks (`-2`) via Alt 1 (`status = "EXPIRED"` + `attribute_not_exists(decision_intent_id)` on `Proposal` A4) and adding release-key `AuditKeyTrustControl` (`+1`) + `EXEC_ID#<new_execution_id>/RESERVE` (`+1`).
+- **`V2`–`V6` (Decision-bearing paths) — 13 actions each:** `v1.7.1`'s 11 actions + release-key `AuditKeyTrustControl` (`+1`) + `EXEC_ID#<new_execution_id>/RESERVE` (`+1`).
+  - `V2`: Approval expiry (`T12-A`); `V3`: Rejection (`T5` sticky `REJECTED` per Policy B); `V4`: Grant expiry (`T12-G`); `V5`: Grant revocation (`T13F`, preserving `GrantIssued` exclusion per [IAM-03B §15.11](IAM-03B-v1.7.1.md#L939-L941)); `V6`: Terminal execution (`T10F`).
+
+#### Deterministic Identifiers, Retry Conditions & `ClientRequestToken`
+- **`new_proposal_id`:** `hex(H("reacquisition-proposal-v1", scoped_event_key, decimal(next_proposal_sequence), current_attempt_id, new_context_digest))`, using `H(domain, fields...) = SHA-256(domain_ascii || 0x00 || (uint64_be(byte_length(field)) || field_bytes)*)`.
+- **Mandatory retry conditions:**
+  - `T8N` A8 and A9 **must** condition on persisted `current_attempt_id = :attempt_id`.
+  - Retries of the same logical reacquisition **must** reuse the identical `new_context_digest` representing the same `ProposalContext` (including identical `workflow_execution_arn`, `execution_id`, and `deadline_hex`).
+  - `next_proposal_sequence` (`old_seq + 1`) **must** be derived from persisted `proposal_sequence` state and remain stable across pre-commit retries.
+- **`new_proposal_audit_id`:** `hex(H("iam03b-audit-v1", "ProposalCreated", new_proposal_id, "1", new_proposal_payload_digest))`.
+- **`canonical_expected_version_map` (`IdempotencyStore._jcs_canonicalize`):**
+  - `V1`: `{"AUDIT_KEY_TRUST":<TKV_REL>,"EVENT":<EV>,"EVENT_IDEM":<IV>,"PROPOSAL":<PV>,"RESERVATION":<RV_rel>}`
+  - `V2`–`V3`: `{"AUDIT_KEY_TRUST":<TKV_REL>,"DECISION":<DV>,"EVENT":<EV>,"EVENT_IDEM":<IV>,"PROPOSAL":<PV>,"RESERVATION":<RV_rel>}`
+  - `V4`–`V5`: `{"AUDIT_KEY_TRUST":<TKV_REL>,"DECISION":<DV>,"EVENT":<EV>,"EVENT_IDEM":<IV>,"GRANT":<GV>,"PROPOSAL":<PV>,"RESERVATION":<RV_rel>}`
+  - `V6`: `{"AUDIT_KEY_TRUST":<TKV_REL>,"DECISION":<DV>,"EVENT":<EV>,"EVENT_IDEM":<IV>,"EXECUTION":<XV>,"GRANT":<GV>,"PROPOSAL":<PV>,"RESERVATION":<RV_rel>}`
+- **`ClientRequestToken`:** First 32 lowercase hex chars of `H("iam03b-txn-v1", variant_id, new_proposal_id, txn_payload_digest, canonical_expected_version_map)` (`variant_id` in `T8N-V1`..`T8N-V6`).
+
+#### Ordered `TransactWriteItems` Actions (All `(PK, SK)` Targets Distinct)
+
+1. **A1 (`Update` `PK="RESERVATION#<canonical_bucket_key>"`, `SK="LOCK"` — all paths):**
+   - **Cond:** `#st = :released AND #sv = :rv_rel AND #pid = :old_pid AND #gen = :old_gen AND #own = :old_own_h AND #ctx = :old_ctx_d AND #raid = :raid AND #rpd = :rpd`
+   - **Upd:** `SET #st = :held, #pid = :new_pid, #gen = #gen + :one, #own = :new_own_h, #ctx = :new_ctx_d, #ddl = :new_ddl, #sv = #sv + :one REMOVE #rid, #raid, #rpd, #rrid, #rrd, #fid`
+   - **Pre → Post:** `RELEASED` (`RV_rel`, `old_gen`) → `HELD` (`RV_rel + 1`, `old_gen + 1`, `new_pid`).
+2. **A2 (`ConditionCheck` `PK="AUDIT_RECEIPT#<release_audit_id>"`, `SK="VERIFIED"` — all paths; no TTL):**
+   - **Cond:** `#st = :ver AND #sch = :sch AND #aid = :raid AND #et = :rel_et AND #oid = :rid AND #pd = :rpd AND #rcptd = :rel_rcpt_d AND #vp = :vp AND #skid = :rel_skid AND #skv = :rel_skv AND #srv = :srv_rel AND #pid = :old_pid AND #gen = :old_gen AND #ctx = :old_ctx_d` (`:rel_et = {"S":"ReservationReleaseRequested"}`, `:vp = {"S":"SIGNED_MANIFEST_V1"}`).
+3. **A2-Trust (`ConditionCheck` `PK="TRUST#AUDIT_KEY#<rel_skid>#<rel_skv>"`, `SK="CONTROL"` — all paths):**
+   - **Cond:** `#st = :active AND #sv = :tkv_rel` (`{"#st":"status","#sv":"state_version"}`; `{":active":{"S":"ACTIVE"},":tkv_rel":{"N":"<TKV_REL>"}}`).
+4. **A3 (`ConditionCheck` `PK="AUDIT_RECEIPT#<terminal_audit_id>"`, `SK="VERIFIED"` — all paths):**
+   - **Cond:** `#st = :ver AND #aid = :term_aid AND #et = :term_et AND #pd = :term_pd AND #rcptd = :term_rcpt_d AND #srv = :srv_term AND #pid = :old_pid AND #gen = :old_gen AND #ctx = :old_ctx_d` (`V3` checks `ProposalRejectionIntentReserved` without rechecking decision signing-key trust per Policy B; `V5` checks `GrantRevoked` and excludes `GrantIssued`).
+5. **A4 (`ConditionCheck` `PK="PROPOSAL#<old_pid>"`, `SK="STATE"` — all paths):**
+   - **`V1`:** `#st = :expd AND #sv = :pv AND #pid = :old_pid AND #blk_gen = :old_gen AND #ctx = :old_ctx_d AND attribute_not_exists(#intent_id)` (`:expd = {"S":"EXPIRED"}`).
+   - **`V2`:** `#st = :expd AND #sv = :pv AND #pid = :old_pid AND #blk_gen = :old_gen AND #ctx = :old_ctx_d AND #intent_id = :did`.
+   - **`V3`:** `#st = :rej AND #sv = :pv AND #pid = :old_pid AND #blk_gen = :old_gen AND #ctx = :old_ctx_d AND #intent_id = :did AND #rrid = :term_aid AND #rrd = :term_rcpt_d`.
+   - **`V4`–`V6`:** `#st = :appd AND #sv = :pv AND #pid = :old_pid AND #blk_gen = :old_gen AND #ctx = :old_ctx_d AND #intent_id = :did` (`:appd = {"S":"APPROVED"}`).
+6. **A5 (`ConditionCheck` `PK="DECISION#<did>"`, `SK="STATE"` — `V2`–`V6` only; omitted on `V1`):**
+   - **Cond:** `#st = :dec_st AND #sv = :dv AND #did = :did AND #pid = :old_pid AND #gen = :old_gen AND #ctx = :old_ctx_d` (`V2` `APPROVAL_EXPIRED`; `V3` `REJECTED` + `decision = "REJECT"` + `#rrid`/`#rrd`; `V4`–`V6` `APPROVAL_CONFIRMED`).
+7. **A6 (`ConditionCheck` `PK="GRANT#<grant_id>"`, `SK="STATE"` — `V2`–`V6` only; omitted on `V1`):**
+   - **`V2`–`V3`:** `attribute_not_exists(PK)` (`grant_id = hex(H("iam03b-grant-v1", old_pid, did, decimal(old_gen), old_ctx_d))`).
+   - **`V4`:** `#st = :g_expd AND #sv = :gv AND #pid = :old_pid AND #did = :did AND #gen = :old_gen AND #ctx = :old_ctx_d` (`EXPIRED`).
+   - **`V5`:** `#st = :g_rev AND #sv = :gv ...` (`REVOKED`).
+   - **`V6`:** `#st = :g_cons AND #sv = :gv AND #xid = :xid ...` (`CONSUMED`).
+8. **A7 (`ConditionCheck` `PK="EXECUTION#<execution_id>"`, `SK="STATE"` — `V2`–`V6` only; omitted on `V1`):**
+   - **`V2`–`V5`:** `attribute_not_exists(PK)` (`execution_id` from `ProposalContext.execution_id`).
+   - **`V6`:** `#st IN (:dry_done, :exec_ver, :exec_fail) AND #sv = :xv AND #gid = :gid AND #pid = :old_pid AND #gen = :old_gen AND #ctx = :old_ctx_d`.
+9. **A8 (`Update` `PK="EVENT#<scoped_event_key>"`, `SK="STATE"` — all paths):**
+   - **Cond:** `#oed = :ev_d AND #sv = :ev AND #pseq = :old_seq AND #aid = :attempt_id AND #lep = :exp_ep` *(distinct from `Reservation.generation`)*
+   - **Upd:** `SET #pid = :new_pid, #pseq = #pseq + :one, #sv = #sv + :one`
+10. **A9 (`Update` `PK="EVENT_IDEM#<scoped_event_key>"`, `SK="INTAKE"` — all paths):**
+    - **Cond:** `#oed = :ev_d AND #sv = :iv AND #pseq = :old_seq AND #aid = :attempt_id`
+    - **Upd:** `SET #pid = :new_pid, #pseq = #pseq + :one, #sv = #sv + :one`
+11. **A10 (`Put` `PK="PROPOSAL#<new_pid>"`, `SK="STATE"` — all paths):**
+    - **Cond:** `attribute_not_exists(PK)` → `status = "PROPOSAL_AUDIT_PENDING"`, `state_version = 1`, `bucket_lock_generation = old_gen + 1`, `workflow_execution_arn` retained, new UUIDv4 `execution_id`, `context_canonical_json`, `context_digest = <new_ctx_d>`, `original_event_digest`, `decision_deadline = <new_ddl>`.
+12. **A10-Exec (`Put` `PK="EXEC_ID#<new_execution_id>"`, `SK="RESERVE"` — all paths):**
+    - **Cond:** `attribute_not_exists(PK)` → `execution_id = <new_execution_id>`, `proposal_id = <new_pid>`, `workflow_execution_arn`, `context_digest = <new_ctx_d>`, `status = "RESERVED"`.
+13. **A11 (`Put` `PK="AUDIT#<new_proposal_aid>"`, `SK="OUTBOX"` — all paths):**
+    - **Cond:** `attribute_not_exists(PK)` → `event_type = "ProposalCreated"`, `object_id = <new_pid>`, `state_version = 1`, `payload_digest = <new_prop_pd>`, `canonical_payload`, `delivery_state = "PENDING"`.
+
+#### Races & Lost-Response Recovery
+- **Disjointness & races:** `T8N` requires `Reservation.status = RELEASED` and is therefore mutually exclusive with `T8E`, `T5`, `T3`, `T3X`, `T1E`, and `T11`. `T8N` vs. `TQ` (release key) serializes on `A2-Trust`: if `TQ` commits first, `T8N` fails closed and `Reservation` remains `RELEASED`.
+- **Lost-response recovery:** Strongly read `Reservation`, `Event`, `EventIdempotency`, `PROPOSAL#<new_pid>/STATE`, and `AUDIT#<new_proposal_aid>/OUTBOX`. Recover success only if all show `new_pid` and `old_gen + 1`; retry with identical `ClientRequestToken` and `new_context_digest` only if `Reservation` remains `RELEASED` at `RV_rel`, `A2-Trust` is `ACTIVE`, and `A10`/`A11` are absent.
+
+---
+
+### 4.5 T12-P — Proposal Creation / Normal Expiry Finalization Contract (4 / 5 Actions)
+
+Per [IAM-03B-v1.7.1.md §8 `T12-P` (L587)](IAM-03B-v1.7.1.md#L587) and the Phase 5A approved design decisions (D1: `T12-P-T1X` vs `T12-P-T1E`; D2: expiry-key `AuditKeyTrustControl`; D3: `ProposalExpiryIntentReserved`; D4: JCS-ordered `finalization_id`), `T12-P` finalizes `Proposal` (`PROPOSAL_EXPIRED_AUDIT_PENDING` or `EXPIRY_AUDIT_PENDING` → `EXPIRED`) and `ExpiryIntent` (`PENDING` → `AUDIT_CONFIRMED`). `Reservation` is **not** modified by `T12-P` (it remains `EXPIRY_AUDIT_PENDING` for `T11-V1` → `T12-R-V1`).
+
+#### Variants & Action Counts
+- **`T12-P-T1X` (`4` actions with `TrustControl`; `3` without):** Finalizes `T1X` (`PROPOSAL_EXPIRED_AUDIT_PENDING` → `EXPIRED`) using the expiry `AuditReceipt` only (no proposal-creation receipt exists; expiry receipt binds the unresolved creation attempt and full proposal/context digest).
+- **`T12-P-T1E` (`5` actions with `TrustControl`; `4` without):** Finalizes `T1E` (`EXPIRY_AUDIT_PENDING` → `EXPIRED`) using both the expiry `AuditReceipt` and the proposal-creation `AuditReceipt`.
+- **D2 TrustControl rule:** Only the **expiry receipt signing key** (`<exp_skid>#<exp_skv>`) receives an atomic `TrustControl` check (`TRUST#AUDIT_KEY#<exp_skid>#<exp_skv>/CONTROL`). Do **not** add a second `TrustControl` check for the proposal-creation receipt key (it was already verified during `T1F`).
+
+#### Deterministic Identifiers, Canonicalization & `ClientRequestToken`
+- **Approved `event_type` literals:** `"ProposalExpiryIntentReserved"` (`T1X`/`T1E` expiry `AuditOutbox` and `AuditReceipt`) and `"ProposalCreated"` (`T1`/`T8E`/`T8N`/`T8N-Q` proposal-creation `AuditOutbox` and `AuditReceipt`).
+- **`finalization_id` (D4):**
+  ```text
+  finalization_id = hex(H("proposal-expiry-finalize-v1", proposal_id, expiry_id, canonical_required_receipt_digests, decimal(PV_pre)))
+  ```
+  - `H(domain, fields...) = SHA-256(domain_ascii || 0x00 || (uint64_be(byte_length(field)) || field_bytes)*)`.
+  - `canonical_required_receipt_digests` is serialized with `IdempotencyStore._jcs_canonicalize` (ordered JSON array, `separators=(",", ":")`, UTF-8, preserving fixed-role ordering):
+    - `T12-P-T1X`: `[expiry_receipt_digest]`
+    - `T12-P-T1E`: `[expiry_receipt_digest, proposal_creation_receipt_digest]`
+- **`ClientRequestToken`:**
+  ```text
+  ClientRequestToken = hex(H("iam03b-txn-v1", variant_id, finalization_id, txn_payload_digest, canonical_expected_version_map))[:32]
+  ```
+  - `variant_id`: `"T12-P-T1X"` or `"T12-P-T1E"`.
+  - `txn_payload_digest`: canonical `T12-P` `TransactWriteItems` request payload digest (**distinct** from `expiry_receipt_digest` and `proposal_creation_receipt_digest`).
+  - `canonical_expected_version_map`: `IdempotencyStore._jcs_canonicalize({"AUDIT_KEY_TRUST":<TKV_EXP>,"EXPIRY":<EV_pre>,"PROPOSAL":<PV_pre>})`. Actual values must come from persisted pre-transaction state.
+- **Locally Generated Verification Fixtures *(not existing project test vectors; `proposal_id="prop-001"`, `expiry_id="exp-001"`, `PV_pre=2`, `EV_pre=1`, `TKV_EXP=1`, `exp_d="e"*64`, `create_d="c"*64`, `txn_payload_digest="a"*64`, version map `{"AUDIT_KEY_TRUST":1,"EXPIRY":1,"PROPOSAL":2}`)*:**
+  - **`T12-P-T1X`:** `finalization_id = 52aeeac2f1f735f527d934460c4d0d7ec3607ff47758ee489c7f1a3a22773c5a`, `ClientRequestToken = 83ee2da9e777054321b0c2f71805401e`
+  - **`T12-P-T1E`:** `finalization_id = 063992432cbe0772c32a66d675edb98c0cbeaae82038770b57e26bfe06130635`, `ClientRequestToken = 02be0451d014cdb35090049023f01252`
+
+#### Ordered `TransactWriteItems` Actions (All `(PK, SK)` Targets Distinct)
+
+1. **A1 (`Update` `PK="PROPOSAL#<proposal_id>"`, `SK="STATE"` — both variants):**
+   - **Cond (`T12-P-T1X`):** `#st = :peap AND #sv = :pv_pre AND #pid = :pid AND #eid = :eid AND #blk_gen = :gen AND #ctx = :ctx_d` (`:peap = {"S":"PROPOSAL_EXPIRED_AUDIT_PENDING"}`).
+   - **Cond (`T12-P-T1E`):** `#st = :eap AND #sv = :pv_pre AND #pid = :pid AND #eid = :eid AND #blk_gen = :gen AND #ctx = :ctx_d` (`:eap = {"S":"EXPIRY_AUDIT_PENDING"}`).
+   - **Upd:** `SET #st = :expd, #sv = #sv + :one, #fid = :fid, #erid = :exp_aid, #erd = :exp_rcpt_d` (`:expd = {"S":"EXPIRED"}`, `PV_pre` → `PV_pre + 1`).
+2. **A2 (`Update` `PK="EXPIRY#<expiry_id>"`, `SK="STATE"` — both variants):**
+   - **Cond:** `#st = :pend AND #sv = :ev_pre AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d` (`:pend = {"S":"PENDING"}`).
+   - **Upd:** `SET #st = :aud_conf, #sv = #sv + :one, #fid = :fid, #erid = :exp_aid, #erd = :exp_rcpt_d` (`:aud_conf = {"S":"AUDIT_CONFIRMED"}`, `EV_pre` → `EV_pre + 1`).
+3. **A3 (`ConditionCheck` `PK="AUDIT_RECEIPT#<expiry_audit_id>"`, `SK="VERIFIED"` — both variants):**
+   - **Cond:** `#st = :ver AND #sch = :sch AND #aid = :exp_aid AND #et = :exp_et AND #oid = :eid AND #pd = :exp_pd AND #rcptd = :exp_rcpt_d AND #vp = :vp AND #skid = :exp_skid AND #skv = :exp_skv AND #srv = :srv_exp AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d` (`:exp_et = {"S":"ProposalExpiryIntentReserved"}`, `:vp = {"S":"SIGNED_MANIFEST_V1"}`).
+4. **A4 (`ConditionCheck` `PK="AUDIT_RECEIPT#<proposal_creation_audit_id>"`, `SK="VERIFIED"` — `T12-P-T1E` only; omitted on `T12-P-T1X`):**
+   - **Cond:** `#st = :ver AND #sch = :sch AND #aid = :create_aid AND #et = :create_et AND #oid = :pid AND #pd = :create_pd AND #rcptd = :create_rcpt_d AND #vp = :vp AND #srv = :srv_create AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d` (`:create_et = {"S":"ProposalCreated"}`).
+5. **A5 (`ConditionCheck` `PK="TRUST#AUDIT_KEY#<exp_skid>#<exp_skv>"`, `SK="CONTROL"` — both variants):**
+   - **Cond:** `#st = :active AND #sv = :tkv_exp` (`{"#st":"status","#sv":"state_version"}`; `{":active":{"S":"ACTIVE"},":tkv_exp":{"N":"<TKV_EXP>"}}`).
+
+#### Races, Fail-Closed Hold & Lost-Response Recovery
+- **Races:** `T12-P` is disjoint from `T1F`, `T1X`, `T1E`, `T2`, `T4`, `T5`, `T8E`, `T8N`, and `T11-V1`. `T12-P` serializes with `TQ` on `A5` (`TRUST#AUDIT_KEY#<exp_skid>#<exp_skv>/CONTROL`).
+- **Fail-closed hold (`TQ` wins first):** If the expiry key is quarantined before `T12-P`, `T12-P` fails closed on `A5`, leaving `Proposal` in `PROPOSAL_EXPIRED_AUDIT_PENDING`/`EXPIRY_AUDIT_PENDING` and `Reservation` in `EXPIRY_AUDIT_PENDING`. This operational hold does **not** resolve **B7** (`B7` recovery/abort remains **OPEN**).
+- **Lost-response recovery:** Strongly read `PROPOSAL#<proposal_id>/STATE`, `EXPIRY#<expiry_id>/STATE`, and the required `AuditReceipt`(s). Recover success if `Proposal = EXPIRED` and `ExpiryIntent = AUDIT_CONFIRMED` with matching `finalization_id`, `expiry_receipt_id`, and `expiry_receipt_digest`. Retry with identical `ClientRequestToken` only if `PV_pre`/`EV_pre` remain intact and `A5` is `ACTIVE`.
+
+---
+
+### 4.6 T12-A — Approval Expiry Finalization Contract (7 Actions)
+
+Per [IAM-03B-v1.7.1.md §8 `T12-A` (L588)](IAM-03B-v1.7.1.md#L588) and the Phase 6A/6B approved design decisions (D1: 7 actions with expiry-signing-key-only `TrustControl`; D2: `approval-expiry-finalize-v1` with JSON integer `canonical_pre_versions`; D3: proposed `Decision`/`ExpiryIntent` schema fields), `T12-A` finalizes `Proposal` (`APPROVAL_EXPIRED_AUDIT_PENDING` → `EXPIRED`), `Decision` (`APPROVAL_EXPIRED_AUDIT_PENDING` → `APPROVAL_EXPIRED`, preserving `decision = "APPROVE"`), and `ExpiryIntent` (`PENDING` → `AUDIT_CONFIRMED`). `Reservation` is **not** modified by `T12-A` (it remains `APPROVAL_EXPIRY_AUDIT_PENDING` for `T11-V2` and `T12-R-V2`).
+
+#### D1 TrustControl & Action Count
+- **7 distinct actions:** `v1.7.1`'s 6 actions + A7 `ConditionCheck TRUST#AUDIT_KEY#<exp_skid>#<exp_skv>/CONTROL` (`status = "ACTIVE"`, `state_version = :tkv_exp`) for the **expiry receipt signing key only**. Do **not** add a second `TrustControl` check for the approval-intent receipt signing key.
+- If `TQ` quarantines the expiry key before `T12-A`, `T12-A` fails closed on A7 (`B7` recovery/abort remains **OPEN**).
+
+#### D2 Finalization Identity & `ClientRequestToken`
+- **`finalization_id`:**
+  ```text
+  finalization_id = hex(H("approval-expiry-finalize-v1", proposal_id, decision_id, expiry_id, canonical_required_receipt_digests, canonical_pre_versions))
+  ```
+  - `canonical_required_receipt_digests`: `IdempotencyStore._jcs_canonicalize([approval_receipt_digest, expiry_receipt_digest])` (fixed role order: approval receipt digest first, expiry receipt digest second).
+  - `canonical_pre_versions`: `IdempotencyStore._jcs_canonicalize({"DECISION": DV_pre, "EXPIRY": EV_pre, "PROPOSAL": PV_pre})`. Canonical version values **must** be JSON integers, not strings.
+- **`ClientRequestToken`:**
+  ```text
+  ClientRequestToken = hex(H("iam03b-txn-v1", "T12-A", finalization_id, txn_payload_digest, canonical_expected_version_map))[:32]
+  ```
+  - `txn_payload_digest`: canonical `T12-A` `TransactWriteItems` request payload digest (**distinct** from receipt digests and `finalization_id`).
+  - `canonical_expected_version_map`: `IdempotencyStore._jcs_canonicalize({"AUDIT_KEY_TRUST": <TKV_EXP>, "DECISION": <DV_pre>, "EXPIRY": <EV_pre>, "PROPOSAL": <PV_pre>})`. Actual values must be loaded from persisted pre-transaction state.
+- **Locally Generated Verification Fixture *(not an existing project test vector; `proposal_id="prop-001"`, `decision_id="dec-001"`, `expiry_id="exp-001"`, `approval_receipt_digest="b"*64`, `expiry_receipt_digest="e"*64`, `PV_pre=2`, `DV_pre=2`, `EV_pre=1`, `TKV_EXP=1`, `txn_payload_digest="a"*64`)*:**
+  - Verified canonical receipt array: `["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"]`
+  - Verified canonical pre-version map: `{"DECISION":2,"EXPIRY":1,"PROPOSAL":2}`
+  - `finalization_id = 66180269e3f1442e4942b8f4f8982e19e48d0d57af40e49872e75656e4e09a01`
+  - `ClientRequestToken = 6b3bbf728cc78899ac90982cc7523c2d`
+
+#### Ordered `TransactWriteItems` Actions (All 7 `(PK, SK)` Targets Distinct)
+
+1. **A1 (`Update` `PK="PROPOSAL#<proposal_id>"`, `SK="STATE"`):**
+   - **Cond:** `#st = :aeap AND #sv = :pv_pre AND #pid = :pid AND #intent_id = :did AND #eid = :eid AND #blk_gen = :gen AND #ctx = :ctx_d AND #ddl = :ddl AND :now_lower >= #ddl` (`:aeap = {"S":"APPROVAL_EXPIRED_AUDIT_PENDING"}`).
+   - **Upd:** `SET #st = :expd, #sv = #sv + :one, #fid = :fid, #erid = :exp_aid, #erd = :exp_rcpt_d` (`:expd = {"S":"EXPIRED"}`, `PV_pre` → `PV_pre + 1`).
+2. **A2 (`Update` `PK="DECISION#<decision_id>"`, `SK="STATE"`):**
+   - **Cond:** `#st = :aeap AND #sv = :dv_pre AND #dec = :adec AND #did = :did AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d AND #eid = :eid` (`:adec = {"S":"APPROVE"}`).
+   - **Upd:** `SET #st = :app_expd, #sv = #sv + :one, #fid = :fid, #erid = :exp_aid, #erd = :exp_rcpt_d` (`:app_expd = {"S":"APPROVAL_EXPIRED"}`, `DV_pre` → `DV_pre + 1`).
+3. **A3 (`Update` `PK="EXPIRY#<expiry_id>"`, `SK="STATE"`):**
+   - **Cond:** `#st = :pend AND #sv = :ev_pre AND #pid = :pid AND #did = :did AND #gen = :gen AND #ctx = :ctx_d` (`:pend = {"S":"PENDING"}`).
+   - **Upd:** `SET #st = :aud_conf, #sv = #sv + :one, #fid = :fid, #erid = :exp_aid, #erd = :exp_rcpt_d` (`:aud_conf = {"S":"AUDIT_CONFIRMED"}`, `EV_pre` → `EV_pre + 1`).
+4. **A4 (`ConditionCheck` `PK="AUDIT_RECEIPT#<approval_audit_id>"`, `SK="VERIFIED"`):**
+   - **Cond:** `#st = :ver AND #sch = :sch AND #aid = :app_aid AND #et = :app_et AND #oid = :did AND #pd = :app_pd AND #rcptd = :app_rcpt_d AND #vp = :vp AND #srv = :srv_app AND #pid = :pid AND #did = :did AND #gen = :gen AND #ctx = :ctx_d` (`:app_et = {"S":"ApprovalIntentReserved"}`, `:vp = {"S":"SIGNED_MANIFEST_V1"}`).
+5. **A5 (`ConditionCheck` `PK="AUDIT_RECEIPT#<expiry_audit_id>"`, `SK="VERIFIED"`):**
+   - **Cond:** `#st = :ver AND #sch = :sch AND #aid = :exp_aid AND #et = :exp_et AND #oid = :eid AND #pd = :exp_pd AND #rcptd = :exp_rcpt_d AND #vp = :vp AND #skid = :exp_skid AND #skv = :exp_skv AND #srv = :srv_exp AND #pid = :pid AND #did = :did AND #gen = :gen AND #ctx = :ctx_d` (`:exp_et = {"S":"ApprovalExpired"}`).
+6. **A6 (`ConditionCheck` `PK="GRANT#<grant_id>"`, `SK="STATE"`):**
+   - **Cond:** `attribute_not_exists(PK)` (`grant_id = hex(H("iam03b-grant-v1", proposal_id, decision_id, decimal(generation), context_digest))` per [IAM-03B L394](IAM-03B-v1.7.1.md#L394)).
+7. **A7 (`ConditionCheck` `PK="TRUST#AUDIT_KEY#<exp_skid>#<exp_skv>"`, `SK="CONTROL"`):**
+   - **Cond:** `#st = :active AND #sv = :tkv_exp` (`{"#st":"status","#sv":"state_version"}`; `{":active":{"S":"ACTIVE"},":tkv_exp":{"N":"<TKV_EXP>"}}`).
+
+#### Recovery, Concurrency & Idempotency
+- **`T3`/`T3X` & `TQ` races:** `T3` and `T3X` already arbitrated `APPROVAL_AUDIT_PENDING` before `T12-A`; `T12-A` is disjoint from `T3`/`T3X` and serializes with `TQ` on A7 (`TRUST#AUDIT_KEY#<exp_skid>#<exp_skv>/CONTROL`). Any `Grant` found at A6 fails closed as an integrity incident.
+- **Lost-response recovery & retries:** Strongly read `PROPOSAL#<pid>/STATE`, `DECISION#<did>/STATE`, `EXPIRY#<eid>/STATE`, `GRANT#<grant_id>/STATE`, and both receipts. Recover success only if `Proposal = EXPIRED`, `Decision = APPROVAL_EXPIRED`, and `ExpiryIntent = AUDIT_CONFIRMED` all contain the matching `finalization_id` and `Grant` remains absent. Retry with the same `ClientRequestToken` only when `PV_pre`/`DV_pre`/`EV_pre` remain intact, `Grant` is absent, and A7 is `ACTIVE`.
+
+---
+
+### 4.7 B7 Alternative C — Emergency Quarantine-Release Contract (`T11Q` → `T12-RQ` → `T8N-Q`)
+
+When `TQ`/`TQF` quarantines the release signing key (`<rel_skid>#<rel_skv>`) while `Reservation` is in `RELEASE_AUDIT_PENDING` (`RV_pend`), `T12-R` fails closed. **B7 Alternative C** provides an independently Witness-authorized emergency recovery workflow (`T11Q` → `T12-RQ` → `T8N-Q`) in a separate emergency audit trust domain without ever reactivating the quarantined key ([IAM-03B §16.8 L1215](IAM-03B-v1.7.1.md#L1215)).
+
+#### Approved Architecture & Witness/Gateway Trust Boundary (Approach B)
+- **Emergency event literal:** `"QuarantineReleaseRequested"` (used across `T11Q` `AuditOutbox`, `T12-RQ` `AuditReceipt`, `QuarantineRelease`, and `T8N-Q`).
+- **Original key prerequisite:** `T11Q` requires `TRUST#AUDIT_KEY#<rel_skid>#<rel_skv>/CONTROL` in terminal `QUARANTINED` state (post-`TQF`) and `TRUST_INCIDENT#<quarantine_id>/STATE` in `AUDIT_CONFIRMED`.
+- **Witness KMS & Role Separation:** Witness uses asymmetric AWS KMS `ECC_NIST_P256` (`ECDSA_SHA_256`) signing, separate from ordinary and emergency `AuditReceipt` signing keys. Witness role holds `kms:Sign` + read-only DynamoDB (`GetItem` only, zero writes).
+- **Restricted-Schema Gateways (Approach B):** Operation-specific Gateway roles (`T11Q` Gateway, `T12-RQ` Gateway) hold `kms:Verify` (no `kms:Sign`) + `TransactWriteItems`-scoped DynamoDB permissions (`dynamodb:EnclosingOperation`, `dynamodb:LeadingKeys`, `aws:SourceVpce`, SCPs). Gateways **never** accept caller-supplied DynamoDB expressions; they strongly read authoritative state, deterministically reconstruct the fixed-schema `TransactWriteItems` request, verify `sha256(reconstructed_spec) == signed_auth.txn_payload_digest`, verify `now_upper < signed_auth.expires_at`, and atomically consume `WITNESS_NONCE#<request_nonce>/CONSUMED`. *(Residual Tier-0 risk: Gateway IAM credential compromise remains mitigated by VPC/SCP isolation and CloudTrail/Witness-log reconciliation, as DynamoDB does not verify KMS signatures server-side.)*
+
+#### Deterministic Identifiers & `ClientRequestToken`
+- **`qrid`:** `hex(H("quarantine-release-v1", canonical_bucket_key, old_pid, decimal(old_gen), old_own_h, old_ctx_d, old_raid, quarantine_id))`
+- **`qrpd`:** `sha256(_jcs_canonicalize(emergency_release_payload).encode("utf-8")).hexdigest()`
+- **`qraid`:** `hex(H("iam03b-audit-v1", "QuarantineReleaseRequested", qrid, "1", qrpd))`
+- **`qfid`:** `hex(H("quarantine-release-finalize-v1", qrid, qraid, decimal(RV_qpend)))`
+- **`T11Q` / `T12-RQ` `ClientRequestToken`:** `hex(H("iam03b-txn-v1", variant_id, operation_id, txn_payload_digest, canonical_expected_version_map))[:32]` (`operation_id = qrid` for `T11Q`, `qfid` for `T12-RQ`).
+
+#### Enumerated Action Inventories (`V1`–`V6`, All `(PK, SK)` Targets Distinct)
+- **`T11Q` Common (`7` actions):** (1) `Update RESERVATION#<canonical_bucket_key>/LOCK` (`RELEASE_AUDIT_PENDING` `RV_pend` → `QUARANTINE_RELEASE_AUDIT_PENDING` `RV_pend + 1`, binding `qrid`/`qraid`/`qrpd`); (2) `ConditionCheck TRUST#AUDIT_KEY#<rel_skid>#<rel_skv>/CONTROL` (`QUARANTINED`, `TKV_REL_QUAR`); (3) `ConditionCheck TRUST_INCIDENT#<quarantine_id>/STATE` (`AUDIT_CONFIRMED`); (4) `ConditionCheck TRUST_POLICY#<policy_version>`; (5) `Put QUARANTINE_RELEASE#<qrid>/STATE` (`attribute_not_exists(PK)`, `PENDING`, `state_version = 1`); (6) `Put AUDIT#<qraid>/OUTBOX` (`attribute_not_exists(PK)`, `"QuarantineReleaseRequested"`); (7) `Put WITNESS_NONCE#<request_nonce>/CONSUMED` (`attribute_not_exists(PK)`).
+  - **Plus path-specific terminal authority checks:** `V1` (`+3`: `Proposal` `EXPIRED` + `attribute_not_exists(decision_intent_id)`, `ExpiryIntent`, `Expiry AuditReceipt`) = **`10`**; `V2` (`+4`: `Proposal`, `Decision`, `ExpiryIntent`, `Expiry AuditReceipt`) = **`11`**; `V3` (`+3`: `Proposal` `REJECTED`, `Decision` `REJECTED`, `T4 AuditReceipt`) = **`10`**; `V4` (`+5`: `Proposal`, `Decision`, `Grant` `EXPIRED`, `ExpiryIntent`, `Grant-Expiry Receipt`) = **`12`**; `V5` (`+5`: `Proposal`, `Decision`, `Grant` `REVOKED`, `RevocationIntent`, `GrantRevoked Receipt`, `GrantIssued` excluded) = **`12`**; `V6` (`+5`: `Proposal`, `Decision`, `Grant` `CONSUMED`, `Execution` terminal, `Execution Receipt`) = **`12`**.
+- **`T12-RQ` Common (`5` actions):** (1) `Update RESERVATION#<canonical_bucket_key>/LOCK` (`QUARANTINE_RELEASE_AUDIT_PENDING` `RV_qpend` → `RELEASED` `RV_qpend + 1`, setting `qrid`/`qraid`/`qrpd`/`qrcpt_d`/`qfid`); (2) `Update QUARANTINE_RELEASE#<qrid>/STATE` (`PENDING` `1` → `AUDIT_CONFIRMED` `2`); (3) `ConditionCheck AUDIT_RECEIPT#<qraid>/VERIFIED` (`VERIFIED`, `SIGNED_MANIFEST_V1`, `"QuarantineReleaseRequested"`, `object_id = qrid`, `emg_skid`, `emg_skv`); (4) `ConditionCheck TRUST#AUDIT_KEY#<emg_skid>#<emg_skv>/CONTROL` (`ACTIVE`, `TKV_EMG`); (5) `Put WITNESS_NONCE#<request_nonce>/CONSUMED` (`attribute_not_exists(PK)`).
+  - **Plus same path-specific terminal authority checks:** `V1 =` **`8`**, `V2 =` **`9`**, `V3 =` **`8`**, `V4 =` **`10`**, `V5 =` **`10`**, `V6 =` **`10`**.
+- **`T8N-Q` (`V1 = 10`, `V2–V6 = 13`, ordinary `T8N-V1..V6` unchanged):** Identical to `T8N` (§4.4, including `Put EXEC_ID#<new_execution_id>/RESERVE`, Option D `Proposal` fields, and `"ProposalCreated"` outbox) except A1 checks `qrid`/`qraid`/`qrpd` and `REMOVE`s release + quarantine-release fields, A2 checks `AUDIT_RECEIPT#<qraid>/VERIFIED` (`"QuarantineReleaseRequested"`, `object_id = qrid`, `emg_skid`, `emg_skv`), and `A2-Trust` checks `TRUST#AUDIT_KEY#<emg_skid>#<emg_skv>/CONTROL` (`ACTIVE`, `TKV_EMG`).
+
+#### Races & Lost-Response Recovery
+- `T11Q` and `T12-R` are mutually exclusive on `Reservation` (`RV_pend`) and `TrustControl` (`QUARANTINED` vs. `ACTIVE`). `T12-RQ` serializes with `TQ` on the emergency key's `TrustControl`. Strongly read `Reservation`, `QuarantineRelease`, `WITNESS_NONCE`, `TrustControl`, `TrustIncident`, and `AuditOutbox`/`AuditReceipt` for lost-response recovery.
+
+---
+
+### 4.8 `T1`, `T3`, `T3F`, and `T6` Complete Action Matrices & Recovery Contracts
+
+#### A. `T1` — Initial Proposal Creation (6 Actions, Initial-Only)
+- **Operation ID & Token:** `operation_id = proposal_id`; `canonical_expected_version_map = {"EVENT":<EV>,"EVENT_IDEM":<IV>}`; `ClientRequestToken = hex(H("iam03b-txn-v1", "T1", proposal_id, txn_payload_digest, canonical_expected_version_map))[:32]`. *(Per [ADR-2A5-001](PHASE-2A.5-ARCHITECTURE-OWNER-DECISION-RECORD.md), `T1` remains **6 actions**; the 7-action `ATTEST_NONCE#<jti>/CONSUMED` proposal is **rejected** for the current baseline.)*
+- **Identity & Context Bindings:** Trusted `ProposalAuthorizationProvider` issues `workflow_execution_arn` (trusted orchestration ARN) and CSPRNG UUIDv4 `execution_id`; both are persisted on `Proposal` and bound inside RFC 8785 JCS `context_canonical_json` (`schema = "iam03b-proposal-context-v1"`) with `context_digest = hex(SHA-256("iam03b-context-v1\0" || canonical_context_bytes))`.
+
+| # | Op | Physical `PK` / `SK` | Pre-State | `ConditionExpression` | `UpdateExpression` / `Put` Item & Ver |
+|---|---|---|---|---|---|
+| **1** | `Update` | `EVENT#<scoped_event_key>` / `STATE` | `IN_PROGRESS` (`EV`, `pseq=0`) | `#ek = :ek AND #st = :in_prog AND #sv = :ev AND #own = :tok_h AND #lep = :lep AND #lexp > :now_u AND #oed = :oed AND #att = :att_id AND #pseq = :zero` | `SET #pid = :pid, #pseq = :one, #sv = #sv + :one` (`EV` → `EV+1`) |
+| **2** | `ConditionCheck` | `EVENT_IDEM#<scoped_event_key>` / `INTAKE` | Intake (`IV`, `pseq=0`) | `#ek = :ek AND #oed = :oed AND #cv = :canon_ver AND #att = :att_id AND #pseq = :zero AND #sv = :iv AND attribute_not_exists(#pid)` | *(Read-only check)* |
+| **3** | `Put` | `PROPOSAL#<proposal_id>` / `STATE` | Absent | `attribute_not_exists(PK)` | `proposal_id` (`S`), `event_id` (`S`), `workflow_execution_arn` (`S`), `execution_id` (`S`, UUIDv4), `bucket_name` (`S`), `bucket_arn` (`S`), `account` (`S`), `region` (`S`), `action` (`S`), `context_canonical_json` (`S`), `context_digest` (`S`), `original_event_digest` (`S`), `decision_deadline` (`N`), `bucket_lock_generation` (`N`: `1`), `status` (`S`: `"PROPOSAL_AUDIT_PENDING"`), `state_version` (`N`: `1`) |
+| **4** | `Put` | `RESERVATION#<canonical_bucket_key>` / `LOCK` | Absent | `attribute_not_exists(PK)` | `proposal_id` (`S`), `generation` (`N`: `1`), `owner_token_hash` (`S`), `context_digest` (`S`), `deadline` (`N`), `status` (`S`: `"HELD"`), `state_version` (`N`: `1`) |
+| **5** | `Put` | `AUDIT#<proposal_creation_audit_id>` / `OUTBOX` | Absent | `attribute_not_exists(PK)` | `audit_id` (`S`), `event_type` (`S`: `"ProposalCreated"`), `object_id` (`S`: `<proposal_id>`), `state_version` (`N`: `1`), `payload_digest` (`S`), `canonical_payload` (`S`), `delivery_state` (`S`: `"PENDING"`) |
+| **6** | `Put` | `EXEC_ID#<execution_id>` / `RESERVE` | Absent | `attribute_not_exists(PK)` | `execution_id` (`S`, UUIDv4), `proposal_id` (`S`), `workflow_execution_arn` (`S`), `event_id` (`S`), `bucket_name` (`S`), `bucket_lock_generation` (`N`: `1`), `context_digest` (`S`), `status` (`S`: `"RESERVED"`), immutable (no TTL) |
+
+- **Lost-Response Recovery (`T1`):** Strongly read all 6 items. Recover committed `T1` only if all 6 match `proposal_id`, `execution_id`, `workflow_execution_arn`, and `context_digest`. Retry with identical `ClientRequestToken` only if `EVENT`/`EVENT_IDEM` pre-versions remain and all 4 `Put` keys are absent. Any mixed state or `EXEC_ID` collision fails closed as an integrity incident.
+
+#### B. `T3` — Approval Confirmation & Grant Creation (9 Actions)
+- **Operation ID & Token:** `operation_id = grant_id` (`hex(H("iam03b-grant-v1", proposal_id, decision_id, decimal(generation), context_digest))`); `canonical_expected_version_map = {"AUDIT_KEY_TRUST":<TKV_KEY>,"DECISION":<DV>,"ISSUER_TRUST":<TKV_ISS>,"PROPOSAL":<PV>,"RESERVATION":<RV>}`; `ClientRequestToken = hex(H("iam03b-txn-v1", "T3", grant_id, txn_payload_digest, canonical_expected_version_map))[:32]`.
+
+| # | Op | Physical `PK` / `SK` | Pre-State | `ConditionExpression` | `UpdateExpression` / `Put` Item & Ver |
+|---|---|---|---|---|---|
+| **1** | `Update` | `PROPOSAL#<proposal_id>` / `STATE` | `APPROVAL_AUDIT_PENDING` (`PV`) | `#st = :app_pend AND #sv = :pv AND #pid = :pid AND #did = :did AND #gen = :gen AND #ctx = :ctx_d AND #ddl = :ddl AND :now_u < #ddl` | `SET #st = :appd, #sv = #sv + :one` (`PV` → `PV+1`, `status = "APPROVED"`) |
+| **2** | `Update` | `DECISION#<decision_id>` / `STATE` | `APPROVAL_AUDIT_PENDING` (`DV`) | `#st = :app_pend AND #sv = :dv AND #dec = :adec AND #did = :did AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d AND #sub = :sub AND #pver = :pver AND #gexp = :gexp` | `SET #st = :app_conf, #sv = #sv + :one` (`DV` → `DV+1`, `status = "APPROVAL_CONFIRMED"`) |
+| **3** | `Update` | `RESERVATION#<canonical_bucket_key>` / `LOCK` | `HELD` (`RV`) | `#st = :held AND #sv = :rv AND #pid = :pid AND #own = :own_h AND #gen = :gen AND #ctx = :ctx_d` | `SET #st = :app_hold, #gid = :gid, #gexp = :gexp, #sv = #sv + :one` (`RV` → `RV+1`, `status = "APPROVED_HOLD"`) |
+| **4** | `Put` | `GRANT#<grant_id>` / `STATE` | Absent | `attribute_not_exists(PK)` | All immutable `Grant` fields (§1.2), `status = "ISSUANCE_AUDIT_PENDING"`, `state_version = 1` (`N`), `grant_consumed = false` (`BOOL`) |
+| **5** | `ConditionCheck` | `AUDIT_RECEIPT#<approval_audit_id>` / `VERIFIED` | `VERIFIED` | `#st = :ver AND #vp = :vp AND #aid = :app_aid AND #et = :app_et AND #pd = :app_pd AND #rcptd = :app_rcpt_d AND #did = :did AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d AND #sub = :sub` (`ApprovalIntentReserved`) | *(Read-only check)* |
+| **6** | `ConditionCheck` | `POLICY_VERSION#<policy_version>` / `IMMUTABLE` | Immutable | `#pver = :pver AND #pdig = :pdig AND #max_ttl = :max_ttl` *(concrete TTL config fields remain implementation-stage details)* | *(Read-only check)* |
+| **7** | `Put` | `AUDIT#<grant_issued_audit_id>` / `OUTBOX` | Absent | `attribute_not_exists(PK)` | `audit_id` (`S`), `event_type` (`S`: `"GrantIssued"`), `object_id` (`S`: `<grant_id>`), `state_version` (`N`: `1`), `payload_digest` (`S`), `canonical_payload` (`S`), `delivery_state` (`S`: `"PENDING"`) |
+| **8** | `ConditionCheck` | `TRUST#ISSUER#<issuer_principal>#<issuer_ver>` / `CONTROL` | `ACTIVE` (`TKV_ISS`) | `#st = :active AND #sv = :tkv_iss` | *(Read-only check)* |
+| **9** | `ConditionCheck` | `TRUST#AUDIT_KEY#<gi_skid>#<gi_skv>` / `CONTROL` | `ACTIVE` (`TKV_KEY`) | `#st = :active AND #sv = :tkv_key` | *(Read-only check)* |
+
+#### C. `T3F` — Grant Availability Finalization (8 Actions) & Recovery Contract
+- **Operation ID & Token:** `operation_id = grant_id`; `canonical_expected_version_map = {"AUDIT_KEY_TRUST":<TKV_KEY>,"DECISION":<DV_conf>,"GRANT":1,"ISSUER_TRUST":<TKV_ISS>,"PROPOSAL":<PV_app>,"RESERVATION":<RV_hold>}`; `ClientRequestToken = hex(H("iam03b-txn-v1", "T3F", grant_id, txn_payload_digest, canonical_expected_version_map))[:32]`.
+
+| # | Op | Physical `PK` / `SK` | Pre-State | `ConditionExpression` | `UpdateExpression` & Ver |
+|---|---|---|---|---|---|
+| **1** | `Update` | `GRANT#<grant_id>` / `STATE` | `ISSUANCE_AUDIT_PENDING` (`1`) | `#st = :iss_pend AND #sv = :one AND #gid = :gid AND #pid = :pid AND #did = :did AND #gen = :gen AND #ctx = :ctx_d AND #pver = :pver AND #pdig = :pdig AND #gexp = :gexp AND #iss = :iss AND #skid = :gi_skid AND #skv = :gi_skv AND :now_u < #gexp` | `SET #st = :avail, #sv = #sv + :one, #girid = :gi_aid, #gird = :gi_rcpt_d` (`1` → `2`, `status = "AVAILABLE"`) |
+| **2** | `ConditionCheck` | `PROPOSAL#<proposal_id>` / `STATE` | `APPROVED` (`PV_app`) | `#st = :appd AND #sv = :pv_app AND #pid = :pid AND #did = :did AND #gen = :gen AND #ctx = :ctx_d` | *(Read-only check)* |
+| **3** | `ConditionCheck` | `DECISION#<decision_id>` / `STATE` | `APPROVAL_CONFIRMED` (`DV_conf`) | `#st = :app_conf AND #sv = :dv_conf AND #did = :did AND #pid = :pid AND #sub = :sub AND #pver = :pver AND #gexp = :gexp` | *(Read-only check)* |
+| **4** | `ConditionCheck` | `RESERVATION#<canonical_bucket_key>` / `LOCK` | `APPROVED_HOLD` (`RV_hold`) | `#st = :app_hold AND #sv = :rv_hold AND #pid = :pid AND #gid = :gid AND #own = :own_h AND #gen = :gen AND #ctx = :ctx_d AND #gexp = :gexp` | *(Read-only check)* |
+| **5** | `ConditionCheck` | `POLICY_VERSION#<policy_version>` / `IMMUTABLE` | Immutable | `#pver = :pver AND #pdig = :pdig` | *(Read-only check)* |
+| **6** | `ConditionCheck` | `AUDIT_RECEIPT#<grant_issued_audit_id>` / `VERIFIED` | `VERIFIED` | `#st = :ver AND #vp = :vp AND #aid = :gi_aid AND #et = :gi_et AND #oid = :gid AND #pd = :gi_pd AND #rcptd = :gi_rcpt_d AND #srv = :srv_gi AND #gid = :gid AND #did = :did AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d` (`GrantIssued`) | *(Read-only check)* |
+| **7** | `ConditionCheck` | `TRUST#ISSUER#<issuer_principal>#<issuer_ver>` / `CONTROL` | `ACTIVE` (`TKV_ISS`) | `#st = :active AND #sv = :tkv_iss` | *(Read-only check)* |
+| **8** | `ConditionCheck` | `TRUST#AUDIT_KEY#<gi_skid>#<gi_skv>` / `CONTROL` | `ACTIVE` (`TKV_KEY`) | `#st = :active AND #sv = :tkv_key` | *(Read-only check)* |
+
+- **`T3F` Ambiguous Recovery Contract:** Strongly read `GRANT#<grant_id>/STATE`, `AUDIT_RECEIPT#<grant_issued_audit_id>/VERIFIED`, `TRUST#ISSUER#.../CONTROL`, and `TRUST#AUDIT_KEY#.../CONTROL`:
+  - **Committed (including after subsequent `TQ` quarantine or forward progression):** `Grant.status IN {"AVAILABLE","CONSUMED","REVOCATION_AUDIT_PENDING","REVOKED","GRANT_EXPIRY_AUDIT_PENDING","EXPIRED"}` AND `Grant.state_version >= 2` AND `Grant.grant_issued_receipt_id == :gi_aid` AND `Grant.grant_issued_receipt_digest == :gi_rcpt_d` → recover committed `T3F` (a later `TQ` never uncommits `T3F`).
+  - **Uncommitted (Retryable):** `Grant.status == "ISSUANCE_AUDIT_PENDING"` (`state_version == 1`), `AuditReceipt` is `VERIFIED`, both `TrustControl`s remain `ACTIVE` at `:tkv_iss`/`:tkv_key`, and `now_upper < grant_expires_at` → retry byte-identical `T3F` with same `ClientRequestToken`.
+  - **Uncommitted (Blocked):** `Grant.status == "ISSUANCE_AUDIT_PENDING"` (`state_version == 1`), and either `TrustControl` != `ACTIVE` / version changed (`TQ` won) or `now_upper >= grant_expires_at` → fail closed; no retry.
+  - **Partial / Inconsistent:** Any mismatched `grant_issued_receipt_id`/`digest`, missing `Grant`, or advanced `Grant` without verified `AuditReceipt` → fail closed as integrity incident.
+
+#### D. `T6` — Atomic Grant Consumption & Execution Creation (11 Actions) & Recovery Contract
+- **Pre-Read Identity Check:** Strongly read `PROPOSAL#<proposal_id>/STATE`, verify `hex(SHA-256("iam03b-context-v1\0" || context_canonical_json)) == context_digest`, parse `context_canonical_json`, and verify `parsed["execution_id"] == Proposal.execution_id` (UUIDv4) and `parsed["workflow_execution_arn"] == Proposal.workflow_execution_arn`.
+- **Operation ID & Token:** `operation_id = execution_id`; `canonical_expected_version_map = {"AUDIT_KEY_TRUST":<TKV_KEY>,"GRANT":<GV>,"ISSUER_TRUST":<TKV_ISS>,"PROPOSAL":<PV>,"RESERVATION":<RV>}`; `ClientRequestToken = hex(H("iam03b-txn-v1", "T6", execution_id, txn_payload_digest, canonical_expected_version_map))[:32]`.
+
+| # | Op | Physical `PK` / `SK` | Pre-State | `ConditionExpression` | `UpdateExpression` / `Put` Item & Ver |
+|---|---|---|---|---|---|
+| **1** | `Update` | `GRANT#<grant_id>` / `STATE` | `AVAILABLE` (`GV`) | `#st = :avail AND #sv = :gv AND #pid = :pid AND #did = :did AND #gen = :gen AND #ctx = :ctx_d AND #pver = :pver AND #gexp > :now_u AND #gc = :false` | `SET #st = :cons, #sv = #sv + :one, #xid = :xid, #wf = :wf_arn, #gc = :true` (`GV` → `GV+1`, `CONSUMED`) |
+| **2** | `ConditionCheck` | `PROPOSAL#<proposal_id>` / `STATE` | `APPROVED` (`PV`) | `#st = :appd AND #sv = :pv AND #pid = :pid AND #did = :did AND #gen = :gen AND #ctx = :ctx_d AND #xid = :xid AND #wf = :wf_arn` | *(Read-only check)* |
+| **3** | `Update` | `RESERVATION#<canonical_bucket_key>` / `LOCK` | `APPROVED_HOLD` (`RV`) | `#st = :app_hold AND #sv = :rv AND #pid = :pid AND #own = :own_h AND #gen = :gen AND #ctx = :ctx_d AND #ddl = :gexp` | `SET #st = :exec, #sv = #sv + :one, #xid = :xid` (`RV` → `RV+1`, `EXECUTING`) |
+| **4** | `Put` | `EXECUTION#<execution_id>` / `STATE` | Absent | `attribute_not_exists(PK)` | `execution_id` (`S`), `workflow_execution_arn` (`S`), `grant_id` (`S`), `proposal_id` (`S`), `decision_id` (`S`), `generation` (`N`), `context_digest` (`S`), `action_digest` (`S`), `status` (`S`: `"CLAIM_AUDIT_PENDING"`), `state_version` (`N`: `1`) |
+| **5** | `ConditionCheck` | `AUDIT_RECEIPT#<approval_audit_id>` / `VERIFIED` | `VERIFIED` | `#st = :ver AND #vp = :vp AND #aid = :app_aid AND #et = :app_et AND #pd = :app_pd AND #rcptd = :app_rcpt_d AND #did = :did AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d` (`ApprovalIntentReserved`) | *(Read-only check)* |
+| **6** | `ConditionCheck` | `AUDIT_RECEIPT#<grant_issued_audit_id>` / `VERIFIED` | `VERIFIED` | `#st = :ver AND #vp = :vp AND #aid = :gi_aid AND #et = :gi_et AND #oid = :gid AND #pd = :gi_pd AND #rcptd = :gi_rcpt_d AND #gid = :gid AND #did = :did AND #pid = :pid AND #gen = :gen AND #ctx = :ctx_d` (`GrantIssued`) | *(Read-only check)* |
+| **7** | `ConditionCheck` | `POLICY_VERSION#<policy_version>` / `IMMUTABLE` | Immutable | `#pver = :pver AND #pdig = :pdig AND #max_ttl = :max_ttl` | *(Read-only check)* |
+| **8** | `Put` | `AUDIT#<claim_audit_id>` / `OUTBOX` | Absent | `attribute_not_exists(PK)` | `audit_id` (`S`), `event_type` (`S`: `"ExecutionClaimed"`), `object_id` (`S`: `<execution_id>`), `state_version` (`N`: `1`), `payload_digest` (`S`), `canonical_payload` (`S`), `delivery_state` (`S`: `"PENDING"`) |
+| **9** | `ConditionCheck` | `TRUST#ISSUER#<issuer_principal>#<issuer_ver>` / `CONTROL` | `ACTIVE` (`TKV_ISS`) | `#st = :active AND #sv = :tkv_iss` | *(Read-only check)* |
+| **10** | `ConditionCheck` | `TRUST#AUDIT_KEY#<gi_skid>#<gi_skv>` / `CONTROL` | `ACTIVE` (`TKV_KEY`) | `#st = :active AND #sv = :tkv_key` | *(Read-only check)* |
+| **11** | `Put` | `TXN_COMMIT#<execution_id>` / `T6` | Absent | `attribute_not_exists(PK)` | `execution_id` (`S`), `workflow_execution_arn` (`S`), `grant_id` (`S`), `proposal_id` (`S`), `decision_id` (`S`), `generation` (`N`), `context_digest` (`S`), `claim_audit_id` (`S`), `client_request_token` (`S`), `txn_payload_digest` (`S`), `checked_issuer_trust_version` (`N`: `<TKV_ISS>`), `checked_audit_key_trust_version` (`N`: `<TKV_KEY>`), `committed_marker` (`BOOL`: `true`), immutable (no TTL) |
+
+- **`T6` Ambiguous Recovery Contract:** Strongly read `TXN_COMMIT#<execution_id>/T6`, `GRANT#<grant_id>/STATE`, `EXECUTION#<execution_id>/STATE`, `RESERVATION#<canonical_bucket_key>/LOCK`, `AUDIT#<claim_audit_id>/OUTBOX`, and both `TrustControl`s:
+  - **Committed (including after `Execution` progression, `Reservation` reacquisition, or subsequent `TQ` quarantine):** `TXN_COMMIT#<execution_id>/T6` exists with `committed_marker == true`, matching `grant_id`, `proposal_id`, `workflow_execution_arn`, `context_digest`, `client_request_token`, `txn_payload_digest`, AND `Grant.status == "CONSUMED"` with `Grant.execution_id == :xid` AND `Execution` exists at `EXECUTION#<execution_id>/STATE` → recover committed `T6` (a later `TQ`, `T9`, or `T8N` never invalidates `T6` commitment).
+  - **Uncommitted (Retryable):** `TXN_COMMIT`, `Execution`, and `AuditOutbox` are **all absent**, `Grant` is `AVAILABLE` (`GV`), `Proposal` is `APPROVED` (`PV`), `Reservation` is `APPROVED_HOLD` (`RV`), both `TrustControl`s remain `ACTIVE` at `:tkv_iss`/`:tkv_key`, and `now_upper < grant_expires_at` → retry byte-identical `T6` with same `ClientRequestToken`.
+  - **Uncommitted (Blocked):** `TXN_COMMIT`, `Execution`, and `AuditOutbox` are **all absent**, and either `TrustControl` != `ACTIVE` / version changed (`TQ` won) or `now_upper >= grant_expires_at` → fail closed; no retry.
+  - **Partial / Inconsistent:** Any split state (e.g., `TXN_COMMIT` present without `Grant = CONSUMED`, or `Grant.execution_id != TXN_COMMIT.execution_id`) → fail closed as integrity incident; never reissue `Grant` or mint a new `execution_id`.
+
+- **Unresolved Transaction Details & Phase 2A.5 Boundaries ([ADR-2A5-001..004](PHASE-2A.5-ARCHITECTURE-OWNER-DECISION-RECORD.md)):**
+  - Concrete `PolicyVersion` TTL configuration thresholds (`requested_ttl_min`, `requested_ttl_max`, `max_grant_lifetime`, `ttl_calculation_version`) remain implementation-stage parameters.
+  - **Attestation TTL (`ADR-2A5-002`):** Initial attestation TTL is **120 seconds** (design baseline subject to latency validation; **not** production-validated). Expired attestations (`now_lower >= exp` or uncertainty overlap) fail closed; refresh preserves `workflow_execution_arn` and proposal identity where applicable.
+  - **Clock Uncertainty (`ADR-2A5-003`):** Provisional target is **1 second** (not an established operational guarantee); system fails closed if clock health or bound cannot be established.
+  - **Step Functions Execution Role (`ADR-2A5-004`):** Accepted as a **Tier-0 TCB** with explicit residual cross-execution race risk if compromised (event-level serialization prevents duplicate proposals, but does not guarantee the legitimate execution wins a race; no per-execution isolation is claimed against Tier-0 role compromise).
 
 ---
 
@@ -385,7 +856,7 @@ Every underlying action in `TransactWriteItems` shall require:
 - a positive action-specific allow (`PutItem`, `UpdateItem`, `DeleteItem`, or `ConditionCheckItem`);
 - no direct call outside `TransactWriteItems`.
 
-The T6 Execution Controller shall be authorized for exactly:
+The dedicated **T6 Execution Controller Gateway** shall be authorized for exactly:
 
 1. `UpdateItem` `GRANT#<grant_id>/STATE`.
 2. `ConditionCheckItem` `PROPOSAL#<proposal_id>/STATE`.
@@ -393,14 +864,15 @@ The T6 Execution Controller shall be authorized for exactly:
 4. `PutItem` `EXECUTION#<execution_id>/STATE`.
 5. `ConditionCheckItem` exact Approval receipt.
 6. `ConditionCheckItem` exact GrantIssued receipt.
-7. `ConditionCheckItem` exact immutable Policy item.
-8. `PutItem` exact claim AuditOutbox.
+7. `ConditionCheckItem` `POLICY_VERSION#<policy_version>/IMMUTABLE`.
+8. `PutItem` exact `"ExecutionClaimed"` AuditOutbox.
 9. `ConditionCheckItem` exact Issuer trust-control version.
 10. `ConditionCheckItem` exact Audit-Key trust-control version.
+11. `PutItem` `TXN_COMMIT#<execution_id>/T6` (immutable commit record; `UpdateItem`/`DeleteItem` on `TXN_COMMIT#*` explicitly denied to all routine roles).
 
 The role shall receive no T6 permission for an unrelated Decision, quarantine incident, revocation intent,
 receipt namespace, or TrustControl version. Receipt permissions are `ConditionCheckItem` only unless the
-separate Receipt Verifier creates an exact receipt.
+separate Receipt Verifier creates an exact receipt. **IAM policies alone (`EnclosingOperation`, `LeadingKeys`, `PutItem`-only) do not validate `ConditionExpression`s, attribute values, or commit-record immutability; those guarantees depend on trusted Gateway transaction-builder code, SCPs, and permission boundaries.**
 
 Direct lifecycle mutation denial shall be explicit for all routine principals. It shall apply to direct calls
 with no enclosing operation and to calls inside unsupported APIs. Permission boundaries and SCPs shall preserve
@@ -436,15 +908,19 @@ validation assumptions. The following are explicitly not implementation guarante
 
 ## 10. Open Decisions & Dependencies
 
-1. **Clock authority & `epsilon` bound:** Runtime time source and measured uncertainty bound (`1.0s` candidate) for Lambda/Step Functions workers.
+1. **Clock authority & `epsilon` bound:** Runtime time source and latency/operational validation of the provisional **1-second** uncertainty target ([ADR-2A5-003](PHASE-2A.5-ARCHITECTURE-OWNER-DECISION-RECORD.md)) and **120-second** initial attestation TTL ([ADR-2A5-002](PHASE-2A.5-ARCHITECTURE-OWNER-DECISION-RECORD.md)) for Lambda/Step Functions workers.
 2. **Phase 2 WORM audit sink & key custody:** S3 Object Lock Compliance configuration, retention period, and independent emergency trust domain for `T13F`/`TQF`.
 3. **Authenticated human approval service:** IdP/MFA integration and separation-of-duty policy for `T2`/`T4`.
 4. **External S3 stale-worker boundary:** Mechanism selection and adversarial pause/resume verification prior to any `LIVE` enablement.
 5. **Local test dependency:** Whether to use pure `unittest.mock` / local `TransactWriteItems` simulator only, or add `boto3`/`moto` to dev test dependencies.
-6. **IAM implementation evidence:** Effective principal/action/LeadingKeys/EnclosingOperation policies, permission boundaries and SCPs remain unvalidated.
+6. **IAM implementation & deployment authorization:** Effective principal/action/LeadingKeys/EnclosingOperation policies, permission boundaries and SCPs remain unvalidated; **IAM policy implementation and AWS deployment each require separate explicit authorization.**
 7. **Independent commit evidence:** The Transaction Witness transport and independent AWS transaction-evidence source remain unselected.
 8. **Executable expression validation:** DynamoDB expression names, values, attribute types and branch-specific T11/T12-S/T12-R contracts require implementation-stage contract tests.
-9. **Design blockers (`T5`, `T8E`, `T8N`, `T12-P`, `T12-A`):** Normative DynamoDB `ConditionExpression`/`UpdateExpression` tables for `T5` (rejection finalization, required upstream of `T11-V3`/`T12-R-V3` and racing `T12-S-V3`/`V4`), `T8E` (takeover creating `RecoveryRequest`, required upstream of `T12-S-V1..V4`), `T8N` (reacquisition consuming `T12-R` `RELEASED`), `T12-P`, and `T12-A` remain **INCOMPLETE / BLOCKED** in `DDB-01A` pending dedicated contract specification.
+9. **Transaction-contract blockers (`B2`–`B5`, `B7`) & Phase 7G.4-R2 contracts — CLOSED (Design Decisions):** `T5` (§4.2), `T8E` (§4.3), `T8N` (§4.4), `T12-P` (§4.5), `T12-A` (§4.6), **B7** Alternative C (`T11Q` → `T12-RQ` → `T8N-Q`, §4.7), and Phase 7G.4-R2 (`T1` initial-only 6 actions, `T3` `APPROVAL_AUDIT_PENDING` pre-state, `T6` 11 actions with `TXN_COMMIT#<execution_id>/T6` and dedicated `T6` Gateway, `POLICY_VERSION#<policy_version>/IMMUTABLE`, RFC 8785 JCS) are all specified at the architecture-decision and contract level (**NOT IMPLEMENTED / `DRY_RUN`-Only / Implementation-ready: No**).
+10. **B1 (`T4` rejection `event_type` literal), D3 (`T1X`/`T1E` expiry `event_type` literal), & B7 (`QuarantineReleaseRequested`) — CLOSED (Design Decisions):** Registered as `ProposalRejectionIntentReserved`, `ProposalExpiryIntentReserved`, and `QuarantineReleaseRequested` respectively.
+11. **B6/B8 (`T5`/`TQ` trust-revocation race & Policy B) & B7 (`RELEASE_AUDIT_PENDING` Alternative C recovery) — CLOSED (Design Decisions):** Approved Policy B (`T5 = 4`, `T11-V3 = 5`, `T12-R-V3 = 6`) and **B7** Alternative C (`T11Q` → `T12-RQ` → `T8N-Q`, §4.7) with Witness KMS ECC P-256 + Approach B Gateways + `QUARANTINED` (post-`TQF`) prerequisite. *(Note: if `TQ` quarantines `T12-P`/`T12-A` expiry keys before finalization, fail-closed hold still applies.)*
+12. **Proposal-creation & `T6` claim `event_type` literals — CLOSED (Design Decisions):** Registered as `"ProposalCreated"` (`T1`/`T8E`/`T8N`/`T8N-Q`/`T12-P-T1E`) and `"ExecutionClaimed"` (`T6`). *(Not yet implemented in source code.)*
+13. **Option D `Proposal` identity model (`workflow_execution_arn` + UUIDv4 `execution_id` + `EXEC_ID` reservation) — CLOSED (Design Decision):** `Proposal` persists immutable top-level `workflow_execution_arn` and UUIDv4 `execution_id` (both bound in RFC 8785 JCS `ProposalContext` and `EXEC_ID#<execution_id>/RESERVE`); replacement proposals retain `workflow_execution_arn` and receive a new `execution_id`. *(Not yet implemented in `idempotency.py`, which still uses `json.dumps` and lacks `workflow_execution_arn` and RFC 8785 JCS conformance.)*
 
 ## 11. DDB-01A Design-Completion Status
 
