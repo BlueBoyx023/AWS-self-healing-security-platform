@@ -188,9 +188,9 @@ All transactions use `TransactWriteItems` with `ClientRequestToken` = first 32 l
   4. **`T3` / `T3F` & `PolicyVersion` (`9 / 8` actions):** `T3` Action 1 requires `Proposal.status = "APPROVAL_AUDIT_PENDING"` **only**. Both `T3` and `T3F` condition-check `POLICY_VERSION#<policy_version>/IMMUTABLE`. Expected-version-map keys: `T3` = `AUDIT_KEY_TRUST, DECISION, ISSUER_TRUST, PROPOSAL, RESERVATION`; `T3F` = `AUDIT_KEY_TRUST, DECISION, GRANT, ISSUER_TRUST, PROPOSAL, RESERVATION`.
   5. **`T6` (**11 actions**) & Dedicated `T6` Gateway:** Adds Action 11 `Put TXN_COMMIT#<execution_id>/T6` (`attribute_not_exists(PK)`), checks `POLICY_VERSION#<policy_version>/IMMUTABLE`, emits `"ExecutionClaimed"` outbox, and uses expected-version-map keys `AUDIT_KEY_TRUST, GRANT, ISSUER_TRUST, PROPOSAL, RESERVATION`. Dedicated `T6` Gateway enforces fixed transaction construction; **IAM alone does not enforce `ConditionExpression`s, attribute values, or commit-record immutability.**
 
-### 2.11 Phase 2A.5 Architecture Owner Decisions ([ADR-2A5-001..004](PHASE-2A.5-ARCHITECTURE-OWNER-DECISION-RECORD.md))
+### 2.11 Phase 2A.5 Architecture Owner Decisions (ADR-2A5-001..004)
 
-- **Scope:** Incorporates the four approved Phase 2A.5 architecture decisions (**NOT IMPLEMENTED / `DRY_RUN`-Only / NOT production-ready**):
+- **Scope:** Incorporates the four approved Phase 2A.5 architecture decisions from [ADR-2A5-001..004](PHASE-2A.5-ARCHITECTURE-OWNER-DECISION-RECORD.md) (**NOT IMPLEMENTED / `DRY_RUN`-Only / NOT production-ready**):
   1. **`ADR-2A5-001` (`T1` 6-Action Baseline):** Retains the **6-action `T1`** contract; the 7-action `ATTEST_NONCE#<jti>/CONSUMED` proposal is **rejected** for the current baseline.
   2. **`ADR-2A5-002` (Attestation TTL):** Initial attestation TTL is **120 seconds** (design baseline subject to latency validation; not production-validated). Expired attestations fail closed; refresh preserves `workflow_execution_arn` and proposal identity where applicable.
   3. **`ADR-2A5-003` (Clock Uncertainty):** Provisional clock uncertainty target is **1 second** (not an established operational guarantee); system fails closed if clock health or bound cannot be established.
