@@ -27,7 +27,12 @@ from verification_engine import verify_s3_bucket
 from audit_logger import write_audit_record
 from metrics import record_security_event
 
-from idempotency import IdempotencyStore, EventStatus
+from idempotency import (
+    IdempotencyStore,
+    EventStatus,
+    TrustedOrchestrationContext,
+    TrustedProposalAuthorizationProvider,
+)
 
 from error_handler import (
     ValidationError,
@@ -540,4 +545,71 @@ def process_security_event(
         "bucket_name": bucket_name,
         "remediation": remediation_result,
         "verification": verification_result,
+    }
+
+
+def submit_remediation_proposal(
+    event: dict[str, Any],
+    *,
+    store: IdempotencyStore,
+    orchestration_context: TrustedOrchestrationContext,
+    authorization_provider: TrustedProposalAuthorizationProvider,
+    event_owner_token: str | None = None,
+    lease_seconds: float = 60.0,
+    deadline_seconds: float = 300.0,
+) -> dict[str, Any]:
+    """Orchestrator proposal-creation boundary enforcing Option D provenance.
+
+    Requires an immutable TrustedOrchestrationContext and a configured
+    TrustedProposalAuthorizationProvider; never falls back to event-supplied
+    workflow ARNs or execution IDs. Live AWS Step Functions provenance still
+    depends on an authenticated Step Functions-to-Lambda invocation boundary.
+    """
+
+    if not isinstance(store, IdempotencyStore):
+        raise PermissionError("A configured IdempotencyStore is required.")
+    if not isinstance(orchestration_context, TrustedOrchestrationContext):
+        raise PermissionError("A TrustedOrchestrationContext is required.")
+    if not isinstance(authorization_provider, TrustedProposalAuthorizationProvider):
+        raise PermissionError("A TrustedProposalAuthorizationProvider is required.")
+    if authorization_provider.orchestration_context != orchestration_context:
+        raise PermissionError("Authorization provider orchestration context mismatch.")
+    if store._authorization_provider is not authorization_provider:
+        raise PermissionError("Store authorization provider must match the trusted boundary.")
+
+    validated = validate_event(event)
+    event_id = str(validated["event_id"])
+
+    if event_owner_token is None:
+        owner_token = store.claim_event_with_lease(event_id, lease_seconds=lease_seconds)
+        if owner_token is None:
+            return {
+                "status": "DUPLICATE",
+                "stage": "IDEMPOTENCY",
+                "event_id": event_id,
+                "bucket_name": validated["bucket_name"],
+                "message": "Event has already been claimed or processed.",
+            }
+    else:
+        owner_token = event_owner_token
+
+    proposal = store.create_approval_proposal(
+        owner_token,
+        event,
+        deadline_seconds=deadline_seconds,
+    )
+    if proposal is None:
+        return {
+            "status": "BLOCKED",
+            "stage": "PROPOSAL",
+            "event_id": event_id,
+            "bucket_name": validated["bucket_name"],
+            "message": "Proposal could not be created under current lease or reservation.",
+        }
+    return {
+        "status": "PROPOSAL_CREATED",
+        "stage": "PROPOSAL",
+        "event_id": event_id,
+        "owner_token": owner_token,
+        **proposal,
     }

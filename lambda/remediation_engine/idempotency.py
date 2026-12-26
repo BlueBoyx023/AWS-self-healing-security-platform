@@ -10,7 +10,7 @@ from threading import Lock
 from time import monotonic
 from types import MappingProxyType
 from typing import Any, Callable, Mapping, Protocol
-from uuid import uuid4
+from uuid import UUID, uuid4
 import warnings
 
 
@@ -66,6 +66,7 @@ class ProposalAuthorizationResult:
     execution_id: str
     attempt_id: str
     execution_mode: str
+    workflow_execution_arn: str
 
     def __post_init__(self):
         # The only supported action has four immutable Boolean parameters.
@@ -101,6 +102,167 @@ class ProposalAuthorizationProvider(Protocol):
         This contract is for trusted composition-root code; the protocol or
         result type does not establish caller identity or authorization.
         """
+
+
+@dataclass(frozen=True)
+class TrustedRuntimeConfig:
+    """Immutable trusted deployment/runtime identity configuration."""
+
+    partition: str
+    account: str
+    region: str
+    environment: str
+    execution_mode: str = "DRY_RUN"
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("partition", self.partition),
+            ("account", self.account),
+            ("region", self.region),
+            ("environment", self.environment),
+            ("execution_mode", self.execution_mode),
+        ):
+            if type(value) is not str or not value.strip() or any(ch.isspace() for ch in value):
+                raise ValueError(f"Trusted runtime {name} must be a non-empty string without whitespace.")
+        if len(self.account) != 12 or not self.account.isdigit():
+            raise ValueError("Trusted runtime account must be a 12-digit AWS account ID.")
+        if self.execution_mode != "DRY_RUN":
+            raise PermissionError("Only DRY_RUN execution is enabled in this implementation stage.")
+
+
+@dataclass(frozen=True)
+class TrustedOrchestrationContext:
+    """Immutable orchestration-boundary identity context.
+
+    NOTE: This type enforces in-process immutability and structural/runtime
+    consistency only. Live runtime provenance requires an authenticated AWS
+    Step Functions-to-Lambda invocation boundary (not yet deployed).
+    """
+
+    workflow_execution_arn: str
+    partition: str
+    account: str
+    region: str
+
+    def __post_init__(self) -> None:
+        for name, value in (
+            ("workflow_execution_arn", self.workflow_execution_arn),
+            ("partition", self.partition),
+            ("account", self.account),
+            ("region", self.region),
+        ):
+            if type(value) is not str or not value.strip() or any(ch.isspace() for ch in value):
+                raise ValueError(f"Trusted orchestration {name} must be a non-empty string.")
+        wf_parts = self.workflow_execution_arn.split(":", 7)
+        if (
+            len(wf_parts) != 8
+            or wf_parts[0] != "arn"
+            or wf_parts[1] != self.partition
+            or wf_parts[2] != "states"
+            or wf_parts[3] != self.region
+            or wf_parts[4] != self.account
+            or wf_parts[5] != "execution"
+            or not wf_parts[6]
+            or not wf_parts[7]
+            or ":" in wf_parts[7]
+        ):
+            raise ValueError("Workflow execution ARN does not match trusted orchestration context.")
+
+    @classmethod
+    def from_trusted_boundary(
+        cls,
+        *,
+        workflow_execution_arn: str,
+        runtime_config: TrustedRuntimeConfig,
+    ) -> "TrustedOrchestrationContext":
+        if not isinstance(runtime_config, TrustedRuntimeConfig):
+            raise PermissionError("A TrustedRuntimeConfig is required.")
+        return cls(
+            workflow_execution_arn=workflow_execution_arn,
+            partition=runtime_config.partition,
+            account=runtime_config.account,
+            region=runtime_config.region,
+        )
+
+
+class TrustedProposalAuthorizationProvider:
+    """Concrete ProposalAuthorizationProvider issuing Option D identities.
+
+    Consumes validated TrustedRuntimeConfig and TrustedOrchestrationContext,
+    evaluates policy through a trusted callback, ignores any event-supplied
+    identity/policy fields, and issues a fresh CSPRNG UUIDv4 execution_id per
+    new remediation attempt.
+    """
+
+    def __init__(
+        self,
+        *,
+        runtime_config: TrustedRuntimeConfig,
+        orchestration_context: TrustedOrchestrationContext,
+        policy_evaluator: Callable[[str, str], bool],
+        policy_version: str = "iam03b-policy-v1",
+        attempt_id_factory: Callable[[], str] | None = None,
+    ) -> None:
+        if not isinstance(runtime_config, TrustedRuntimeConfig):
+            raise PermissionError("TrustedRuntimeConfig is required.")
+        if not isinstance(orchestration_context, TrustedOrchestrationContext):
+            raise PermissionError("TrustedOrchestrationContext is required.")
+        if (
+            orchestration_context.partition != runtime_config.partition
+            or orchestration_context.account != runtime_config.account
+            or orchestration_context.region != runtime_config.region
+        ):
+            raise PermissionError("Orchestration context does not match runtime configuration.")
+        if not callable(policy_evaluator):
+            raise ValueError("Policy evaluator must be callable.")
+        if type(policy_version) is not str or not policy_version.strip():
+            raise ValueError("Policy version must be a non-empty string.")
+        self._runtime_config = runtime_config
+        self._orchestration_context = orchestration_context
+        self._policy_evaluator = policy_evaluator
+        self._policy_version = policy_version
+        self._attempt_id_factory = (
+            attempt_id_factory if attempt_id_factory is not None else (lambda: f"attempt-{uuid4().hex}")
+        )
+
+    @property
+    def orchestration_context(self) -> TrustedOrchestrationContext:
+        return self._orchestration_context
+
+    def authorize(
+        self, original_event: Mapping[str, Any]
+    ) -> ProposalAuthorizationResult | None:
+        snapshot, _, _ = IdempotencyStore._snapshot_original_event(original_event)
+        if (
+            snapshot["account"] != self._runtime_config.account
+            or snapshot["region"] != self._runtime_config.region
+        ):
+            raise PermissionError("Event account or region does not match trusted runtime configuration.")
+        bucket_name = IdempotencyStore._event_resource_id(snapshot)
+        if not self._policy_evaluator("AWS::S3::Bucket", bucket_name):
+            return None
+        bucket_arn = f"arn:{self._runtime_config.partition}:s3:::{bucket_name}"
+        return ProposalAuthorizationResult(
+            event_id=snapshot["id"],
+            account=self._runtime_config.account,
+            region=self._runtime_config.region,
+            resource_id=bucket_name,
+            bucket_name=bucket_name,
+            bucket_arn=bucket_arn,
+            action="BLOCK_PUBLIC_ACCESS_V1",
+            action_parameters={
+                "BlockPublicAcls": True,
+                "IgnorePublicAcls": True,
+                "BlockPublicPolicy": True,
+                "RestrictPublicBuckets": True,
+            },
+            policy_decision="ALLOW",
+            policy_version=self._policy_version,
+            execution_id=str(uuid4()),
+            attempt_id=self._attempt_id_factory(),
+            execution_mode=self._runtime_config.execution_mode,
+            workflow_execution_arn=self._orchestration_context.workflow_execution_arn,
+        )
 
 
 def _stable_mapping_snapshot(value: Any) -> dict[str, Any]:
@@ -196,6 +358,7 @@ class EventRecord:
     region: str | None = None
     action: str | None = None
     execution_id: str | None = None
+    workflow_execution_arn: str | None = None
     attempt_id: str | None = None
     # Grant consumption tracking (one-use)
     grant_consumed: bool = False
@@ -252,6 +415,7 @@ class IdempotencyStore:
         self._events = {}
         self._bucket_locks = {}
         self._proposals = {}
+        self._execution_ids: dict[str, str] = {}
         self._decision_intents: dict[str, _StoredDecisionIntent] = {}
         self._decision_requests: dict[
             str, tuple[str, DecisionType, _StoredDecisionIntent]
@@ -266,39 +430,58 @@ class IdempotencyStore:
 
     @staticmethod
     def _canonical_context_value(value: Any) -> Any:
-        """Validate and copy JSON-compatible context before it is retained."""
+        """Validate and copy JSON-compatible context before it is retained.
 
-        if value is None or isinstance(value, (str, bool, int)):
+        Rejects subclasses of built-in JSON primitives/containers so overridden
+        __str__/__repr__/iteration methods cannot alter canonicalization.
+        Enforces the I-JSON / IEEE-754 binary64 safe-integer range
+        [-(2**53 - 1), +(2**53 - 1)].
+        """
+
+        if value is None:
+            return None
+        value_type = type(value)
+        if value_type is bool or value_type is str:
             return value
-        if isinstance(value, float):
+        if value_type is int:
+            if abs(value) > (2**53 - 1):
+                raise ValueError(
+                    "Proposal context integers must be within the interoperable safe range."
+                )
+            return value
+        if value_type is float:
             if not math.isfinite(value):
                 raise ValueError("Proposal context numbers must be finite.")
             return value
-        if isinstance(value, Mapping):
+        if value_type in (dict, MappingProxyType):
             copied = {}
             for key, nested in value.items():
-                if not isinstance(key, str):
-                    raise ValueError("Proposal context keys must be strings.")
+                if type(key) is not str:
+                    raise ValueError("Proposal context keys must be exact strings.")
                 copied[key] = IdempotencyStore._canonical_context_value(nested)
             return copied
-        if isinstance(value, list):
+        if value_type is list:
             return [IdempotencyStore._canonical_context_value(item) for item in value]
-        raise ValueError("Proposal context must contain only JSON-compatible values.")
+        raise ValueError("Proposal context must contain only built-in JSON-compatible types.")
 
     @staticmethod
     def _jcs_number(value: int | float) -> str:
-        """Serialize an I-JSON number with JCS-compatible formatting.
+        """Serialize an I-JSON number with RFC 8785 JCS-compatible formatting.
 
-        This custom implementation is tested against selected RFC 8785
-        Appendix B vectors; those tests do not establish complete compliance.
+        Requires exact built-in ``int`` or ``float`` types (rejects ``bool`` and
+        numeric subclasses). Enforces the interoperable safe-integer boundary
+        ``[-(2**53 - 1), +(2**53 - 1)]`` for ``int`` values.
         """
 
-        if isinstance(value, bool):
+        value_type = type(value)
+        if value_type is bool:
             raise ValueError("Boolean values are not numbers in JCS serialization.")
-        if isinstance(value, int):
+        if value_type is int:
             if abs(value) > (2**53 - 1):
                 raise ValueError("JCS integers must be within the interoperable safe range.")
             return str(value)
+        if value_type is not float:
+            raise ValueError("JCS numbers must be exact built-in int or float instances.")
         if not math.isfinite(value):
             raise ValueError("JCS numbers must be finite.")
         if value == 0:
@@ -346,19 +529,20 @@ class IdempotencyStore:
             return "true"
         if value is False:
             return "false"
-        if isinstance(value, (int, float)):
+        value_type = type(value)
+        if value_type is int or value_type is float:
             return cls._jcs_number(value)
-        if isinstance(value, str):
+        if value_type is str:
             try:
                 value.encode("utf-8")
             except UnicodeEncodeError as exc:
                 raise ValueError("JCS strings must contain valid Unicode scalars.") from exc
             return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-        if isinstance(value, list):
+        if value_type is list:
             return "[" + ",".join(cls._jcs_canonicalize(item) for item in value) + "]"
-        if isinstance(value, Mapping):
-            if any(not isinstance(key, str) for key in value):
-                raise ValueError("JCS object keys must be strings.")
+        if value_type is dict:
+            if any(type(key) is not str for key in value):
+                raise ValueError("JCS object keys must be exact built-in strings.")
             try:
                 keys = sorted(value, key=lambda key: key.encode("utf-16-be"))
             except UnicodeEncodeError as exc:
@@ -429,6 +613,7 @@ class IdempotencyStore:
         region: str,
         action: str,
         execution_id: str,
+        workflow_execution_arn: str,
         attempt_id: str,
         deadline: float,
         authorization: ProposalAuthorizationResult,
@@ -459,7 +644,7 @@ class IdempotencyStore:
             raise ValueError("Proposal action parameters do not match the approved action.")
 
         canonical_value = {
-            "schema": "iam03a-proposal-context-v1",
+            "schema": "iam03b-proposal-context-v1",
             "event_id": event_id,
             "proposal_id": proposal_id,
             "bucket_name": bucket_name,
@@ -467,6 +652,7 @@ class IdempotencyStore:
             "account": account,
             "region": region,
             "action": action,
+            "workflow_execution_arn": workflow_execution_arn,
             "execution_id": execution_id,
             "attempt_id": attempt_id,
             "environment": environment,
@@ -478,14 +664,10 @@ class IdempotencyStore:
             # hex() provides an exact, stable representation of the deadline.
             "deadline_hex": float(deadline).hex(),
         }
-        canonical_json = json.dumps(
-            canonical_value,
-            sort_keys=True,
-            separators=(",", ":"),
-            ensure_ascii=False,
-            allow_nan=False,
-        )
-        digest = sha256(canonical_json.encode("utf-8")).hexdigest()
+        canonical_json = cls._jcs_canonicalize(canonical_value)
+        digest = sha256(
+            b"iam03b-context-v1\x00" + canonical_json.encode("utf-8")
+        ).hexdigest()
         return ProposalContext(canonical_json=canonical_json, digest=digest)
 
     def _set_transition_locked(
@@ -706,6 +888,44 @@ class IdempotencyStore:
             del self._events[event_id]
             return True
 
+    @staticmethod
+    def _reconcile_existing_proposal_locked(
+        record: EventRecord | None,
+        event_owner_token: str,
+        original_event_digest: str,
+    ) -> dict[str, Any] | None:
+        """Reconcile an already-created proposal for the same owner and digest."""
+
+        if (
+            record is None
+            or record.status != EventStatus.PENDING_APPROVAL
+            or type(record.owner_token) is not str
+            or record.owner_token != event_owner_token
+        ):
+            return None
+        if record.original_event_digest != original_event_digest:
+            raise PermissionError("Conflicting event digest for existing proposal.")
+        if (
+            record.proposal_id is None
+            or record.proposal_context is None
+            or record.bucket_lock_generation is None
+            or record.approval_deadline is None
+            or record.bucket_name is None
+            or record.execution_id is None
+            or record.workflow_execution_arn is None
+        ):
+            return None
+        return {
+            "proposal_id": record.proposal_id,
+            "bucket_lock_generation": record.bucket_lock_generation,
+            "deadline": record.approval_deadline,
+            "bucket_name": record.bucket_name,
+            "context_digest": record.proposal_context.digest,
+            "original_event_digest": record.original_event_digest,
+            "execution_id": record.execution_id,
+            "workflow_execution_arn": record.workflow_execution_arn,
+        }
+
     def create_approval_proposal(
         self,
         event_owner_token: str,
@@ -741,6 +961,12 @@ class IdempotencyStore:
         )
         event_id = event_snapshot["id"]
         resource_id = self._event_resource_id(event_snapshot)
+        with self._lock:
+            reconciled = self._reconcile_existing_proposal_locked(
+                self._events.get(event_id), event_owner_token, original_event_digest
+            )
+            if reconciled is not None:
+                return reconciled
         provided_authorization = self._authorization_provider.authorize(copy.deepcopy(event_snapshot))
         if not isinstance(provided_authorization, ProposalAuthorizationResult):
             raise PermissionError("Trusted authorization provider did not authorize the proposal.")
@@ -762,6 +988,7 @@ class IdempotencyStore:
                 provided_authorization.execution_id,
                 provided_authorization.attempt_id,
                 provided_authorization.execution_mode,
+                provided_authorization.workflow_execution_arn,
             )
             if any(
                 type(value) is not str
@@ -787,10 +1014,20 @@ class IdempotencyStore:
             ("region", authorization.region),
             ("action", authorization.action),
             ("execution ID", authorization.execution_id),
+            ("workflow execution ARN", authorization.workflow_execution_arn),
             ("attempt ID", authorization.attempt_id),
         ):
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{label.capitalize()} must be a non-empty string.")
+        try:
+            parsed_execution_id = UUID(authorization.execution_id)
+        except ValueError as exc:
+            raise ValueError("Execution ID must be a valid canonical lowercase UUIDv4.") from exc
+        if (
+            parsed_execution_id.version != 4
+            or str(parsed_execution_id) != authorization.execution_id
+        ):
+            raise ValueError("Execution ID must be a valid canonical lowercase UUIDv4.")
         arn_parts = authorization.bucket_arn.split(":", 5)
         if (
             len(arn_parts) != 6
@@ -802,6 +1039,21 @@ class IdempotencyStore:
             or arn_parts[5] != authorization.bucket_name
         ):
             raise ValueError("Trusted bucket ARN does not match its bucket name.")
+        wf_parts = authorization.workflow_execution_arn.split(":", 7)
+        if (
+            len(wf_parts) != 8
+            or wf_parts[0] != "arn"
+            or wf_parts[1] != arn_parts[1]
+            or wf_parts[2] != "states"
+            or wf_parts[3] != authorization.region
+            or wf_parts[4] != authorization.account
+            or wf_parts[5] != "execution"
+            or not wf_parts[6]
+            or not wf_parts[7]
+            or any(ch.isspace() for ch in wf_parts[6] + wf_parts[7])
+            or ":" in wf_parts[7]
+        ):
+            raise ValueError("Trusted workflow execution ARN does not match authorization context.")
         if authorization.policy_decision != "ALLOW":
             raise PermissionError("Trusted policy did not allow remediation.")
 
@@ -815,6 +1067,11 @@ class IdempotencyStore:
             if not math.isfinite(deadline):
                 raise ValueError("Approval deadline must be finite.")
             record = self._events.get(event_id)
+            reconciled = self._reconcile_existing_proposal_locked(
+                record, event_owner_token, original_event_digest
+            )
+            if reconciled is not None:
+                return reconciled
 
             if (
                 record is None
@@ -828,6 +1085,12 @@ class IdempotencyStore:
             ):
                 return None
 
+            if authorization.execution_id in self._execution_ids:
+                raise PermissionError("Execution ID is already bound to an existing proposal.")
+
+            # Legacy Phase 1 in-memory behavior: expired-lock takeover increments
+            # generation directly. Approved durable DDB-01A T1 is initial-creation-only;
+            # expired reservations must transition via T1X/T1E -> T12-P -> T11 -> T12-R -> T8N.
             existing_lock = self._bucket_locks.get(authorization.bucket_name)
             if existing_lock is not None:
                 if not self._reservation_lock_fields_valid(existing_lock):
@@ -844,6 +1107,7 @@ class IdempotencyStore:
                 region=authorization.region,
                 action=authorization.action,
                 execution_id=authorization.execution_id,
+                workflow_execution_arn=authorization.workflow_execution_arn,
                 attempt_id=authorization.attempt_id,
                 deadline=deadline,
                 authorization=authorization,
@@ -874,6 +1138,7 @@ class IdempotencyStore:
                 region=authorization.region,
                 action=authorization.action,
                 execution_id=authorization.execution_id,
+                workflow_execution_arn=authorization.workflow_execution_arn,
                 attempt_id=authorization.attempt_id,
                 grant_consumed=False,
                 proposal_context=proposal_context,
@@ -884,6 +1149,7 @@ class IdempotencyStore:
             )
             self._bucket_locks[authorization.bucket_name] = new_lock
             self._proposals[proposal_id] = event_id
+            self._execution_ids[authorization.execution_id] = proposal_id
             self._events[event_id] = transitioned
 
             return {
@@ -893,6 +1159,8 @@ class IdempotencyStore:
                 "bucket_name": authorization.bucket_name,
                 "context_digest": proposal_context.digest,
                 "original_event_digest": original_event_digest,
+                "execution_id": authorization.execution_id,
+                "workflow_execution_arn": authorization.workflow_execution_arn,
             }
 
     @staticmethod

@@ -2,13 +2,15 @@ import sys
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from decimal import localcontext
+from decimal import Decimal, localcontext
 from hashlib import sha256
 import json
 import math
 from pathlib import Path
+import random
 from threading import Barrier, Thread
 import struct
+from uuid import uuid4
 from collections.abc import Mapping
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -141,8 +143,9 @@ class Provider:
             resource_id="example-bucket", bucket_name="example-bucket",
             bucket_arn="arn:aws:s3:::example-bucket", action="BLOCK_PUBLIC_ACCESS_V1",
             action_parameters=self.parameters, policy_decision="ALLOW", policy_version="p1",
-            execution_id="arn:aws:states:us-east-1:123456789012:execution:s:e",
+            execution_id=str(uuid4()),
             attempt_id="attempt-1", execution_mode=self.execution_mode,
+            workflow_execution_arn="arn:aws:states:us-east-1:123456789012:execution:s:e",
         )
 
 
@@ -749,7 +752,8 @@ class ApprovalWorkflowTests(unittest.TestCase):
         auth = ProposalAuthorizationResult(
             "evt", "123456789012", "us-east-1", "example-bucket", "example-bucket",
             "arn:aws:s3:::example-bucket", "BLOCK_PUBLIC_ACCESS_V1", parameters,
-            "ALLOW", "p1", "exec", "attempt", "DRY_RUN",
+            "ALLOW", "p1", "11111111-1111-4111-8111-111111111111", "attempt", "DRY_RUN",
+            "arn:aws:states:us-east-1:123456789012:execution:s:e",
         )
         parameters["BlockPublicAcls"] = False
         self.assertIs(auth.action_parameters["BlockPublicAcls"], True)
@@ -763,7 +767,8 @@ class ApprovalWorkflowTests(unittest.TestCase):
             ProposalAuthorizationResult(
                 "evt", "123456789012", "us-east-1", "example-bucket", "example-bucket",
                 "arn:aws:s3:::example-bucket", "BLOCK_PUBLIC_ACCESS_V1", parameters,
-                "ALLOW", "p1", "exec", "attempt", "DRY_RUN",
+                "ALLOW", "p1", "11111111-1111-4111-8111-111111111111", "attempt", "DRY_RUN",
+                "arn:aws:states:us-east-1:123456789012:execution:s:e",
             )
 
     def test_provider_source_mutation_cannot_change_proposal_context(self):
@@ -797,7 +802,8 @@ class ApprovalWorkflowTests(unittest.TestCase):
             ProposalAuthorizationResult(
                 "evt", "123456789012", "us-east-1", "example-bucket", "example-bucket",
                 "arn:aws:s3:::example-bucket", "BLOCK_PUBLIC_ACCESS_V1", ChangingMapping(),
-                "ALLOW", "p1", "exec", "attempt", "DRY_RUN",
+                "ALLOW", "p1", "11111111-1111-4111-8111-111111111111", "attempt", "DRY_RUN",
+                "arn:aws:states:us-east-1:123456789012:execution:s:e",
             )
 
     def test_mutating_context_during_proposal_creation_fails_closed(self):
@@ -819,7 +825,8 @@ class ApprovalWorkflowTests(unittest.TestCase):
                     original["id"], original["account"], original["region"],
                     "example-bucket", "example-bucket", "arn:aws:s3:::example-bucket",
                     "BLOCK_PUBLIC_ACCESS_V1", ChangingParameters(), "ALLOW", "p1",
-                    "execution", "attempt", "DRY_RUN",
+                    "11111111-1111-4111-8111-111111111111", "attempt", "DRY_RUN",
+                    "arn:aws:states:us-east-1:123456789012:execution:s:e",
                 )
 
         self.store._authorization_provider = ChangingProvider()
@@ -1029,6 +1036,330 @@ class ApprovalWorkflowTests(unittest.TestCase):
         for value, expected in vectors:
             with self.subTest(value=value):
                 self.assertEqual(IdempotencyStore._jcs_number(value), expected)
+
+    def test_jcs_nested_objects_arrays_and_escaping(self):
+        nested = {
+            "z": [True, False, None, {"b": 2, "a": 1.0}],
+            "a": {"\t": "tab\nline", "empty": []},
+        }
+        self.assertEqual(
+            IdempotencyStore._jcs_canonicalize(nested),
+            '{"a":{"\\t":"tab\\nline","empty":[]},"z":[true,false,null,{"a":1,"b":2}]}',
+        )
+        with self.assertRaises(ValueError):
+            IdempotencyStore._jcs_canonicalize({1: "non-str-key"})
+        with self.assertRaises(ValueError):
+            IdempotencyStore._jcs_canonicalize((1, 2))
+        with self.assertRaises(ValueError):
+            IdempotencyStore._jcs_number(2**53)
+
+    def test_proposal_context_uses_iam03b_schema_domain_digest_and_option_d_identities(self):
+        proposal = self.proposal("evt-option-d")
+        ctx = self.store.get_proposal_context(proposal["proposal_id"])
+        self.assertIsNotNone(ctx)
+        parsed = json.loads(ctx.canonical_json)
+        self.assertEqual(parsed["schema"], "iam03b-proposal-context-v1")
+        self.assertEqual(len(parsed["execution_id"]), 36)
+        self.assertEqual(
+            parsed["workflow_execution_arn"],
+            "arn:aws:states:us-east-1:123456789012:execution:s:e",
+        )
+        self.assertEqual(
+            ctx.canonical_json,
+            IdempotencyStore._jcs_canonicalize(parsed),
+        )
+        expected_digest = sha256(
+            b"iam03b-context-v1\x00" + ctx.canonical_json.encode("utf-8")
+        ).hexdigest()
+        self.assertEqual(ctx.digest, expected_digest)
+
+    def test_proposal_creation_rejects_malformed_execution_id_and_workflow_arn(self):
+        for bad_exec_id, bad_wf_arn in (
+            ("arn:aws:states:us-east-1:123456789012:execution:s:e", "arn:aws:states:us-east-1:123456789012:execution:s:e"),
+            ("11111111-1111-1111-8111-111111111111", "arn:aws:states:us-east-1:123456789012:execution:s:e"),
+            ("11111111-1111-4111-8111-111111111111".upper(), "arn:aws:states:us-east-1:123456789012:execution:s:e"),
+            ("11111111-1111-4111-8111-111111111111", "not-an-arn"),
+        ):
+            with self.subTest(bad_exec_id=bad_exec_id, bad_wf_arn=bad_wf_arn):
+                class BadIdentityProvider(Provider):
+                    def authorize(self, evt):
+                        return ProposalAuthorizationResult(
+                            event_id=evt["id"], account=evt["account"], region=evt["region"],
+                            resource_id="example-bucket", bucket_name="example-bucket",
+                            bucket_arn="arn:aws:s3:::example-bucket", action="BLOCK_PUBLIC_ACCESS_V1",
+                            action_parameters=self.parameters, policy_decision="ALLOW", policy_version="p1",
+                            execution_id=bad_exec_id, attempt_id="attempt-1",
+                            execution_mode=self.execution_mode, workflow_execution_arn=bad_wf_arn,
+                        )
+
+                self.store._authorization_provider = BadIdentityProvider()
+                owner = self.store.claim_event_with_lease(f"evt-bad-{bad_exec_id[:8]}-{bad_wf_arn[:6]}")
+                with self.assertRaises(ValueError):
+                    self.store.create_approval_proposal(
+                        owner, event(f"evt-bad-{bad_exec_id[:8]}-{bad_wf_arn[:6]}")
+                    )
+
+    def test_jcs_rejects_malicious_and_unusual_subclasses(self):
+        class EvilInt(int):
+            def __str__(self):
+                return "999"
+
+            def __repr__(self):
+                return "999"
+
+        class EvilFloat(float):
+            def __repr__(self):
+                return "0.0"
+
+        class EvilStr(str):
+            def __str__(self):
+                return "evil"
+
+        class EvilList(list):
+            pass
+
+        class EvilDict(dict):
+            pass
+
+        for bad in (
+            EvilInt(1),
+            EvilFloat(1.5),
+            EvilStr("safe"),
+            EvilList([1, 2]),
+            EvilDict({"a": 1}),
+            {EvilStr("k"): 1},
+        ):
+            with self.subTest(bad=type(bad).__name__):
+                with self.assertRaises(ValueError):
+                    IdempotencyStore._jcs_canonicalize(bad)
+                with self.assertRaises(ValueError):
+                    IdempotencyStore._canonical_context_value(bad)
+
+    def test_jcs_integer_policy_boundaries(self):
+        max_safe = 2**53 - 1
+        min_safe = -(2**53 - 1)
+        self.assertEqual(IdempotencyStore._jcs_number(max_safe), str(max_safe))
+        self.assertEqual(IdempotencyStore._jcs_number(min_safe), str(min_safe))
+        self.assertEqual(IdempotencyStore._jcs_number(1), "1")
+        self.assertEqual(IdempotencyStore._jcs_number(1.0), "1")
+        self.assertEqual(IdempotencyStore._jcs_number(float(2**53)), "9007199254740992")
+        for out_of_range in (2**53, -(2**53), 2**63, -(2**63)):
+            with self.subTest(out_of_range=out_of_range):
+                with self.assertRaises(ValueError):
+                    IdempotencyStore._jcs_number(out_of_range)
+                with self.assertRaises(ValueError):
+                    IdempotencyStore._canonical_context_value(out_of_range)
+
+    def test_workflow_arn_must_match_authenticated_authorization_context(self):
+        for label, bad_wf_arn in (
+            ("partition-mismatch", "arn:aws-us-gov:states:us-east-1:123456789012:execution:s:e"),
+            ("service-mismatch", "arn:aws:lambda:us-east-1:123456789012:execution:s:e"),
+            ("region-mismatch", "arn:aws:states:us-west-2:123456789012:execution:s:e"),
+            ("account-mismatch", "arn:aws:states:us-east-1:999999999999:execution:s:e"),
+            ("extra-colon", "arn:aws:states:us-east-1:123456789012:execution:s:e:extra"),
+            ("whitespace", "arn:aws:states:us-east-1:123456789012:execution:s:e bad"),
+        ):
+            with self.subTest(label=label):
+                class MismatchedWorkflowProvider(Provider):
+                    def authorize(self, evt):
+                        return ProposalAuthorizationResult(
+                            event_id=evt["id"], account=evt["account"], region=evt["region"],
+                            resource_id="example-bucket", bucket_name="example-bucket",
+                            bucket_arn="arn:aws:s3:::example-bucket", action="BLOCK_PUBLIC_ACCESS_V1",
+                            action_parameters=self.parameters, policy_decision="ALLOW", policy_version="p1",
+                            execution_id=str(uuid4()), attempt_id="attempt-1",
+                            execution_mode=self.execution_mode, workflow_execution_arn=bad_wf_arn,
+                        )
+
+                self.store._authorization_provider = MismatchedWorkflowProvider()
+                owner = self.store.claim_event_with_lease(f"evt-wf-{label}")
+                with self.assertRaises(ValueError):
+                    self.store.create_approval_proposal(owner, event(f"evt-wf-{label}"))
+
+    def test_duplicate_execution_id_rejected_and_replacement_receives_new_execution_id(self):
+        first = self.proposal("evt-dup-1", deadline=10)
+        first_ctx = json.loads(self.store.get_proposal_context(first["proposal_id"]).canonical_json)
+        self.clock.value = 111  # expire first lock (legacy in-memory takeover window)
+
+        # Reusing first's execution_id on a new proposal must fail closed.
+        class DuplicateExecutionProvider(Provider):
+            def authorize(self, evt):
+                return ProposalAuthorizationResult(
+                    event_id=evt["id"], account=evt["account"], region=evt["region"],
+                    resource_id="example-bucket", bucket_name="example-bucket",
+                    bucket_arn="arn:aws:s3:::example-bucket", action="BLOCK_PUBLIC_ACCESS_V1",
+                    action_parameters=self.parameters, policy_decision="ALLOW", policy_version="p1",
+                    execution_id=first_ctx["execution_id"],
+                    attempt_id="attempt-dup", execution_mode=self.execution_mode,
+                    workflow_execution_arn=first_ctx["workflow_execution_arn"],
+                )
+
+        self.store._authorization_provider = DuplicateExecutionProvider()
+        owner_dup = self.store.claim_event_with_lease("evt-dup-2")
+        with self.assertRaises(PermissionError):
+            self.store.create_approval_proposal(owner_dup, event("evt-dup-2"))
+
+        # A replacement proposal with a fresh UUIDv4 execution_id succeeds and retains workflow ARN.
+        class FreshExecutionProvider(Provider):
+            def authorize(self, evt):
+                return ProposalAuthorizationResult(
+                    event_id=evt["id"], account=evt["account"], region=evt["region"],
+                    resource_id="example-bucket", bucket_name="example-bucket",
+                    bucket_arn="arn:aws:s3:::example-bucket", action="BLOCK_PUBLIC_ACCESS_V1",
+                    action_parameters=self.parameters, policy_decision="ALLOW", policy_version="p1",
+                    execution_id="22222222-2222-4222-8222-222222222222",
+                    attempt_id="attempt-2", execution_mode=self.execution_mode,
+                    workflow_execution_arn=first_ctx["workflow_execution_arn"],
+                )
+
+        self.store._authorization_provider = FreshExecutionProvider()
+        second = self.store.create_approval_proposal(owner_dup, event("evt-dup-2"))
+        second_ctx = json.loads(self.store.get_proposal_context(second["proposal_id"]).canonical_json)
+        self.assertEqual(second["bucket_lock_generation"], 2)
+        self.assertEqual(second_ctx["workflow_execution_arn"], first_ctx["workflow_execution_arn"])
+        self.assertNotEqual(second_ctx["execution_id"], first_ctx["execution_id"])
+        # Original proposal context remains unchanged.
+        self.assertEqual(
+            json.loads(self.store.get_proposal_context(first["proposal_id"]).canonical_json)["execution_id"],
+            first_ctx["execution_id"],
+        )
+
+    def test_jcs_differential_against_independent_reference_implementation(self):
+        def ref_jcs_number(val: int | float) -> str:
+            if type(val) is int:
+                return str(val)
+            if val == 0.0:
+                return "0"
+            sign = "-" if val < 0 else ""
+            with localcontext() as ctx:
+                ctx.prec = 100
+                dec = Decimal(repr(abs(val))).normalize()
+                adj = dec.adjusted()
+                if -6 <= adj < 21:
+                    rendered = format(dec, "f")
+                    if "." in rendered:
+                        rendered = rendered.rstrip("0").rstrip(".")
+                    return sign + rendered
+                tup = dec.as_tuple()
+                digits = "".join(str(d) for d in tup.digits).rstrip("0") or "0"
+                mantissa = digits[0] + ("." + digits[1:] if len(digits) > 1 else "")
+                exp_sign = "+" if adj >= 0 else ""
+                return f"{sign}{mantissa}e{exp_sign}{adj}"
+
+        def ref_jcs(val) -> str:
+            if val is None:
+                return "null"
+            if val is True:
+                return "true"
+            if val is False:
+                return "false"
+            if type(val) in (int, float):
+                return ref_jcs_number(val)
+            if type(val) is str:
+                return json.dumps(val, ensure_ascii=False, separators=(",", ":"))
+            if type(val) is list:
+                return "[" + ",".join(ref_jcs(item) for item in val) + "]"
+            if type(val) is dict:
+                keys = sorted(val.keys(), key=lambda k: k.encode("utf-16-be"))
+                return "{" + ",".join(ref_jcs(k) + ":" + ref_jcs(val[k]) for k in keys) + "}"
+            raise AssertionError(f"Unexpected type {type(val)}")
+
+        rng = random.Random(20261226)
+        samples = [
+            0.0, -0.0, 1.0, -1.0, 1e-6, 1e-7, 1e20, 1e21,
+            math.nextafter(1e21, 0.0), 5e-324, -5e-324,
+            1.7976931348623157e308, -1.7976931348623157e308,
+            2**53 - 1, -(2**53 - 1),
+        ]
+        for _ in range(200):
+            exp = rng.randint(-308, 308)
+            mant = rng.uniform(1.0, 10.0) * (-1 if rng.random() < 0.5 else 1)
+            candidate = mant * (10.0 ** exp)
+            if math.isfinite(candidate):
+                samples.append(candidate)
+
+        for sample in samples:
+            with self.subTest(sample=sample):
+                self.assertEqual(IdempotencyStore._jcs_canonicalize(sample), ref_jcs(sample))
+
+        complex_payload = {
+            "\U00010000": samples[:10],
+            "\ue000": {"\x00\x08\x0c\n\r\t\"\\/": True, "n": None, "f": False},
+            "nested": [{"z": -0.0, "a": 2**53 - 1}],
+        }
+        self.assertEqual(
+            IdempotencyStore._jcs_canonicalize(complex_payload),
+            ref_jcs(complex_payload),
+        )
+
+    def test_proposal_retry_reconciles_existing_identity_pair_without_reissuing(self):
+        calls = []
+
+        class CountingProvider(Provider):
+            def authorize(self, evt):
+                calls.append(evt["id"])
+                return super().authorize(evt)
+
+        self.store._authorization_provider = CountingProvider()
+        owner = self.store.claim_event_with_lease("evt-retry-id")
+        first = self.store.create_approval_proposal(owner, event("evt-retry-id"))
+        second = self.store.create_approval_proposal(owner, event("evt-retry-id"))
+
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(first, second)
+
+        mutated_event = event("evt-retry-id")
+        mutated_event["time"] = "2026-01-02T00:00:00Z"
+        with self.assertRaises(PermissionError):
+            self.store.create_approval_proposal(owner, mutated_event)
+
+    def test_untrusted_event_identity_fields_cannot_override_provider_identities(self):
+        injected = event("evt-injected-id")
+        injected["execution_id"] = "99999999-9999-4999-8999-999999999999"
+        injected["workflow_execution_arn"] = (
+            "arn:aws:states:us-east-1:123456789012:execution:attacker:forged"
+        )
+        owner = self.store.claim_event_with_lease("evt-injected-id")
+        proposal = self.store.create_approval_proposal(owner, injected)
+        ctx = json.loads(self.store.get_proposal_context(proposal["proposal_id"]).canonical_json)
+        self.assertNotEqual(ctx["execution_id"], injected["execution_id"])
+        self.assertEqual(
+            ctx["workflow_execution_arn"],
+            "arn:aws:states:us-east-1:123456789012:execution:s:e",
+        )
+
+    def test_provider_returning_none_fails_closed_without_binding_execution_id(self):
+        class DenyingProvider(Provider):
+            def authorize(self, evt):
+                return None
+
+        self.store._authorization_provider = DenyingProvider()
+        owner = self.store.claim_event_with_lease("evt-deny-provider")
+        with self.assertRaises(PermissionError):
+            self.store.create_approval_proposal(owner, event("evt-deny-provider"))
+        self.assertEqual(self.store.get_status("evt-deny-provider"), EventStatus.IN_PROGRESS)
+        self.assertEqual(self.store._execution_ids, {})
+
+    def test_concurrent_duplicate_proposal_requests_reconcile_to_single_identity_pair(self):
+        owner = self.store.claim_event_with_lease("evt-conc-prop")
+        barrier = Barrier(2)
+        results = []
+
+        def worker():
+            barrier.wait()
+            results.append(
+                self.store.create_approval_proposal(owner, event("evt-conc-prop"))
+            )
+
+        threads = [Thread(target=worker), Thread(target=worker)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(len(results), 2)
+        self.assertEqual(results[0], results[1])
+        self.assertEqual(len(self.store._execution_ids), 1)
 
 
 if __name__ == "__main__":
