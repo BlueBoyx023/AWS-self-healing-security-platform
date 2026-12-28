@@ -9,7 +9,7 @@ Total Markdown documents: 29
 | Document | Size (bytes) | Review requirement |
 |---|---:|---|
 | `architecture/architecture.md` | 4341 | Standard |
-| `docs/architecture/DDB-01A-durable-state-transactional-persistence-design.md` | 172549 | Standard |
+| `docs/architecture/DDB-01A-durable-state-transactional-persistence-design.md` | 173266 | Standard |
 | `docs/architecture/IAM-03A-authorization-and-durable-state.md` | 33433 | Standard |
 | `docs/architecture/IAM-03A-implementation-status.md` | 2120 | Standard |
 | `docs/architecture/IAM-03B-deployment-security-decisions.md` | 40616 | Standard |
